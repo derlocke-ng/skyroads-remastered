@@ -1,0 +1,56 @@
+{
+  "name": "SkyRoads Remastered",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" }
+  },
+
+  // podman (rootless) on Fedora Atomic: keep host uid, relax SELinux labels on bind mounts,
+  // expose the GPU so SDL can use hardware GL inside the container.
+  "runArgs": [
+    "--network=host",
+    "--userns=keep-id",
+    "--security-opt=label=disable",
+    "--device=/dev/dri"
+  ],
+  "containerUser": "vscode",
+  "updateRemoteUserUID": false,
+
+  // Optional: let the game window open from inside the container (Wayland + X11 fallback).
+  // Alternative that always works: build here, run build/skyroads on the host (SDL is static).
+  "mounts": [
+    "source=${localEnv:XDG_RUNTIME_DIR}/${localEnv:WAYLAND_DISPLAY:wayland-0},target=/tmp/xdg/${localEnv:WAYLAND_DISPLAY:wayland-0},type=bind",
+    "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind"
+  ],
+  "containerEnv": {
+    "XDG_RUNTIME_DIR": "/tmp/xdg",
+    "WAYLAND_DISPLAY": "${localEnv:WAYLAND_DISPLAY:wayland-0}",
+    "DISPLAY": "${localEnv:DISPLAY}",
+    "SDL_VIDEODRIVER": "wayland,x11"
+  },
+
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "Legacy web build (Vite)", "onAutoForward": "silent" }
+  },
+  "otherPortsAttributes": { "onAutoForward": "silent" },
+
+  "postCreateCommand": "cmake -S native -B native/build -G Ninja && echo 'configured: build with  cmake --build native/build'",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools",
+        "llvm-vs-code-extensions.vscode-clangd",
+        "xaver.clang-format"
+      ],
+      "settings": {
+        "cmake.sourceDirectory": "${workspaceFolder}/native",
+        "cmake.buildDirectory": "${workspaceFolder}/native/build",
+        "C_Cpp.intelliSenseEngine": "disabled",
+        "editor.formatOnSave": true
+      }
+    }
+  }
+}

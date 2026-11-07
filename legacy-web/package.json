@@ -1,0 +1,20 @@
+{
+  "name": "skyroads-remake",
+  "version": "0.1.0",
+  "description": "1:1 remake of SkyRoads (1993) in JavaScript/Three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
