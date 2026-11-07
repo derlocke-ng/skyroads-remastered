@@ -1,0 +1,7 @@
+demo Demo: road completed after 1703 ticks (47.3 s) at row 159.57 of 160, x 8078 y 2800 speed 4645 fuel 23568 oxygen 24774
+run Red Heat R1: fell off after 283 ticks (7.9 s) at row 38.11 of 55, x 8000 y 0000 speed 10922 fuel 26660 oxygen 29300
+run Electra R2: crashed into a block after 186 ticks (5.2 s) at row 15.00 of 126, x 8000 y 3346 speed 0 fuel 28279 oxygen 29136
+run Oasis R2: fell off after 163 ticks (4.5 s) at row 11.00 of 199, x 8000 y 2c98 speed 0 fuel 29296 oxygen 28233
+run Dragonfly R2: fell off after 301 ticks (8.4 s) at row 41.11 of 186, x 8000 y 0000 speed 10922 fuel 27018 oxygen 28842
+run Mystery R3: burned after 160 ticks (4.4 s) at row 13.00 of 166, x 8000 y 338d speed 0 fuel 29846 oxygen 26672
+run Tundra R3: burned after 93 ticks (2.6 s) at row 16.10 of 200, x 8000 y 338d speed 10922 fuel 29121 oxygen 29592

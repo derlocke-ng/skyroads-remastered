@@ -2,6 +2,7 @@
  * dumplevel — headless renderer for regression tests and the ground-truth diff.
  *
  *   dumplevel <gamedir> <level> <out.ppm> [X,Y,Z] [--no-dash] [--no-backdrop]
+ *   dumplevel <gamedir> <level> <out.ppm> --demo N   DEMO.REC replayed for N ticks (level 0)
  *   dumplevel <gamedir> --map <level> <out.ppm>      top-down tile map, 1 tile = 4x4 px
  *
  * Writes a binary PPM and, next to it, a .pgm with the raw palette indices.
@@ -93,12 +94,19 @@ int main(int argc, char **argv) {
     int level = atoi(argv[2]);
     if (level < 0 || level >= a.nlevels) sr_die("no level %d", level);
     sr_game g;
-    sr_game_start(&g, &a.level[level], level);
+    sr_game_start(&g, &a.level[level], level, SR_MODE_FLY);
+    for (int i = 4; i < argc; i++)
+        if (!strcmp(argv[i], "--demo") && i + 1 < argc) {
+            int n = atoi(argv[++i]);
+            sr_game_start(&g, &a.level[level], level, SR_MODE_DEMO);
+            while (n-- > 0 && !g.over) sr_game_tick(&g, &a.level[level], &a, 0);
+        }
     sr_scene s;
-    sr_game_scene(&g, &a.level[level], &s);
+    sr_game_scene(&g, &a, &s);
     for (int i = 4; i < argc; i++) {
         double x, y, z;
-        if (!strcmp(argv[i], "--no-dash")) s.show_dash = 0;
+        if (!strcmp(argv[i], "--demo")) i++;
+        else if (!strcmp(argv[i], "--no-dash")) s.show_dash = 0;
         else if (!strcmp(argv[i], "--no-backdrop")) s.show_backdrop = 0;
         else if (sscanf(argv[i], "%lf,%lf,%lf", &x, &y, &z) == 3) {
             s.cam.x = SR_FIX(x);

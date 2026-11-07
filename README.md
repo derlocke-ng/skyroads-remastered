@@ -33,14 +33,18 @@ BlueMoon released it as freeware in 2004.
 1. **Level viewer** from original files — *done (native/)*: every data file
    decoded byte-identically to the Python tools; roads drawn over their world
    backdrop with dashboard and gauges; headless renderer and decoder regression.
-2. **Decompile `SKYROADS.EXE`** — *next*: tick source, VGA palette layout, the
-   TREKDAT draw lists (pixel-exact road), ship physics, fuel/oxygen, tile
-   effects, collision, menus, `DEMO.REC` bit assignment.
+2. **Decompile `SKYROADS.EXE`** — *in progress*: the EXE is DIET-packed
+   (unpacked with deark); `native/re/scan.py` + capstone give an annotated
+   disassembly; timer (36 Hz tick), input, level loader, the whole ship
+   simulation, the Jump-O-Master and the demo format are mapped
+   (`native/re/NOTES.md`). Next: the TREKDAT road renderer (pixel-exact view),
+   palette layout, ship sprite frames, sound, menus.
    - **Ground truth rig** (`native/tools/groundtruth/`): the original game runs
-     headless in the devcontainer under DOSBox-X and produces exact screenshots;
-     the shipped attract-mode demo is a per-tick input recording.
-3. **Transplant game logic function by function**; validate against the real
-   game in DOSBox-X. **Milestone: the demo road replays `DEMO.REC` tick-exactly.**
+     headless in the devcontainer under DOSBox-X and produces exact screenshots.
+3. **Transplant game logic function by function** — *physics done*: `src/sim.c`
+   is a line-by-line port of the game tick, and the developers' `DEMO.REC`
+   (a per-position input recording) replays through it to the finish pipe.
+   Next: per-tick numeric comparison against the real game, then the renderer.
 4. **Whole game**: all 30 roads, menus, settings and `SKYROADS.CFG` progress,
    intro with palette cycling, SFX (`SFX.SND`), music (`MUZAX.LZS` via an OPL2
    emulator such as Nuked OPL3).
@@ -51,10 +55,11 @@ BlueMoon released it as freeware in 2004.
 
 ## Reverse-engineering setup
 
-Ghidra is the decompiler. On Fedora Atomic / Silverblue install it from Flathub
-(`flatpak install flathub org.ghidra_sre.Ghidra`) and point it at
-`skyroads-dos/SKYROADS.EXE` (MZ, 16-bit real mode — loads natively). Findings go
-into `native/re/NOTES.md`.
+The shipped EXE is DIET-compressed: unpack it with
+[deark](https://github.com/jsummers/deark) (`deark -m diet`), see
+`native/re/NOTES.md`. `native/re/scan.py` (python + capstone) then produces an
+annotated disassembly; Ghidra (Flathub `org.ghidra_sre.Ghidra`, 16-bit real mode)
+works on the unpacked file too. Findings go into `native/re/NOTES.md`.
 
 ## License
 

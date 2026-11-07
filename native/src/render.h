@@ -62,6 +62,8 @@ typedef struct {
  * mathematically with the same face colours, so it is not pixel-exact.
  */
 void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_camera *cam, int palbase);
+/* Project a world point with the same stand-in camera; 0 if behind the near plane. */
+int sr_project(const sr_camera *cam, double x, double y, double z, int *sx, int *sy);
 
 /* Whole play screen: backdrop, road, ship sprite, dashboard, gauges. */
 typedef struct {

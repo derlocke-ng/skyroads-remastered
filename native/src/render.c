@@ -137,6 +137,11 @@ static int project(const view *v, double x, double y, double z, int *sx, int *sy
     return 1;
 }
 
+int sr_project(const sr_camera *cam, double x, double y, double z, int *sx, int *sy) {
+    view v = {cam->x / 65536.0, cam->y / 65536.0, cam->z / 65536.0};
+    return project(&v, x, y, z, sx, sy);
+}
+
 static void quad(sr_fb *fb, const view *v, const double p[4][3], u8 c) {
     int xy[8];
     for (int i = 0; i < 4; i++)
@@ -271,8 +276,8 @@ void sr_render_scene(sr_fb *fb, const sr_assets *a, const sr_scene *s) {
         sr_fb_blit(fb, sr_imageset_first(&a->dashboard), 0, SR_DASH_Y, SR_PALBASE_DASH, -1);
         /* needle colours: unknown until read from the EXE; dark/bright dashboard entries for now */
         u8 dark = SR_PALBASE_DASH + 1, bright = SR_PALBASE_DASH + 49;
-        sr_fb_draw_gauge(fb, &a->fuel, s->fuel_state, dark, bright);
-        sr_fb_draw_gauge(fb, &a->oxygen, s->oxy_state, dark, bright);
-        sr_fb_draw_gauge(fb, &a->speed, s->speed_state, dark, bright);
+        if (s->fuel_state >= 0) sr_fb_draw_gauge(fb, &a->fuel, s->fuel_state, dark, bright);
+        if (s->oxy_state >= 0) sr_fb_draw_gauge(fb, &a->oxygen, s->oxy_state, dark, bright);
+        if (s->speed_state >= 0) sr_fb_draw_gauge(fb, &a->speed, s->speed_state, dark, bright);
     }
 }

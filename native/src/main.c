@@ -1,8 +1,8 @@
 /*
  * SkyRoads — SDL3 front-end. The only file that touches SDL.
  *
- *   skyroads <gamedir> [--level N] [--image FILE[:REC]] [--scale N] [--shot out.bmp]
- *            [--cam X,Y,Z] [--frames N] [--list]
+ *   skyroads <gamedir> [--level N] [--play|--demo] [--image FILE[:REC]] [--scale N]
+ *            [--shot out.bmp] [--cam X,Y,Z] [--frames N] [--list]
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -19,6 +19,7 @@
 typedef struct {
     const char *dir;
     int level;
+    int mode;
     const char *image;
     int image_rec;
     int scale;
@@ -32,6 +33,8 @@ typedef struct {
 static void usage(void) {
     fputs("usage: skyroads <gamedir> [options]\n"
           "  --level N        start on level N (0 = demo road, 1 = Red Heat R1, ...)\n"
+          "  --play           start in play mode (F2 toggles play / free camera)\n"
+          "  --demo           replay DEMO.REC on the demo road\n"
           "  --image FILE[:R] show record R of an .LZS image file (or LOGO.PCX) full screen\n"
           "  --cam X,Y,Z      camera position (tiles across, blocks up, rows along)\n"
           "  --frames N       render N frames then quit (with --shot: save the last one)\n"
@@ -49,6 +52,11 @@ static int parse_args(int argc, char **argv, options *o) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--level") && i + 1 < argc) o->level = atoi(argv[++i]);
+        else if (!strcmp(a, "--play")) o->mode = SR_MODE_PLAY;
+        else if (!strcmp(a, "--demo")) {
+            o->mode = SR_MODE_DEMO;
+            o->level = 0;
+        }
         else if (!strcmp(a, "--image") && i + 1 < argc) {
             o->image = argv[++i];
             char *colon = strrchr(o->image, ':');
@@ -145,12 +153,30 @@ static void video_quit(video *v) {
     SDL_Quit();
 }
 
+static const char *run_result(const sr_ship *s) {
+    if (s->finished) return "road completed";
+    switch (s->state) {
+    case SR_STATE_CRASHED: return "crashed";
+    case SR_STATE_BURNED: return "burned";
+    case SR_STATE_FELL: return "fell off";
+    case SR_STATE_NO_FUEL: return "out of fuel";
+    case SR_STATE_NO_OXYGEN: return "out of oxygen";
+    default: return "";
+    }
+}
+
 static void update_title(video *v, const sr_assets *a, const sr_game *g) {
-    char t[160];
+    char t[200];
     const sr_level *lv = &a->level[g->level];
-    snprintf(t, sizeof t, "SkyRoads — %d %s  (%d rows, gravity %d, fuel %d, O2 %d)  cam %.2f,%.2f,%.2f", g->level,
-             sr_level_name(g->level), lv->rows, sr_gravity_display(lv), lv->fuel, lv->oxygen, g->cam.x / 65536.0,
-             g->cam.y / 65536.0, g->cam.z / 65536.0);
+    if (g->mode == SR_MODE_FLY)
+        snprintf(t, sizeof t, "SkyRoads — %d %s  (%d rows, gravity %d, fuel %d, O2 %d)  cam %.2f,%.2f,%.2f",
+                 g->level, sr_level_name(g->level), lv->rows, sr_gravity_display(lv), lv->fuel, lv->oxygen,
+                 g->cam.x / 65536.0, g->cam.y / 65536.0, g->cam.z / 65536.0);
+    else
+        snprintf(t, sizeof t, "SkyRoads — %d %s  %s  row %.2f/%d  x %04x y %04x  speed %d  fuel %u  O2 %u  %s",
+                 g->level, sr_level_name(g->level), g->mode == SR_MODE_DEMO ? "demo" : "play",
+                 g->ship.z / 65536.0, lv->rows, g->ship.x, g->ship.y, g->ship.speed, g->ship.fuel, g->ship.oxygen,
+                 g->over ? run_result(&g->ship) : (g->ship.assist_shown ? "[jump-o-master]" : ""));
     SDL_SetWindowTitle(v->win, t);
 }
 
@@ -229,7 +255,7 @@ int main(int argc, char **argv) {
     int level = opt.level;
     if (level < 0 || level >= assets.nlevels) level = 0;
     sr_game game;
-    sr_game_start(&game, &assets.level[level], level);
+    sr_game_start(&game, &assets.level[level], level, opt.mode);
     if (opt.have_cam) {
         game.cam.x = SR_FIX(opt.cam[0]);
         game.cam.y = SR_FIX(opt.cam[1]);
@@ -255,7 +281,15 @@ int main(int argc, char **argv) {
             case SDLK_ESCAPE: running = false; break;
             case SDLK_PAGEDOWN: case SDLK_N: delta = 1; break;
             case SDLK_PAGEUP: case SDLK_P: delta = -1; break;
-            case SDLK_HOME: sr_game_start(&game, &assets.level[level], level); break;
+            case SDLK_HOME: sr_game_start(&game, &assets.level[level], level, game.mode); break;
+            case SDLK_F2:
+                sr_game_start(&game, &assets.level[level], level, game.mode == SR_MODE_FLY ? SR_MODE_PLAY : SR_MODE_FLY);
+                break;
+            case SDLK_F3:
+                level = 0;
+                sr_scene_palette(&vid.fb, &assets, level);
+                sr_game_start(&game, &assets.level[level], level, SR_MODE_DEMO);
+                break;
             case SDLK_1: show_backdrop = !show_backdrop; break;
             case SDLK_2: show_road = !show_road; break;
             case SDLK_3: show_dash = !show_dash; break;
@@ -275,7 +309,7 @@ int main(int argc, char **argv) {
         }
         if (delta) {
             level = (level + delta + assets.nlevels) % assets.nlevels;
-            sr_game_start(&game, &assets.level[level], level);
+            sr_game_start(&game, &assets.level[level], level, game.mode == SR_MODE_DEMO ? SR_MODE_PLAY : game.mode);
             sr_scene_palette(&vid.fb, &assets, level);
         }
 
@@ -294,10 +328,10 @@ int main(int argc, char **argv) {
             if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) in |= SR_IN_FAST;
             if (keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_R]) in |= SR_IN_RISE;
             if (keys[SDL_SCANCODE_E] || keys[SDL_SCANCODE_F]) in |= SR_IN_SINK;
-            sr_game_tick(&game, &assets.level[level], in);
+            sr_game_tick(&game, &assets.level[level], &assets, in);
         }
 
-        sr_game_scene(&game, &assets.level[level], &scene);
+        sr_game_scene(&game, &assets, &scene);
         scene.show_backdrop = show_backdrop;
         scene.show_road = show_road;
         scene.show_dash = show_dash;

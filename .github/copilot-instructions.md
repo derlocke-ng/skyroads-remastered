@@ -4,7 +4,8 @@
 
 The project is a native **C11 + SDL3** reimplementation of **SkyRoads** (BlueMoon
 Software, DOS 1993) in `native/`, source-port style: original data files, game logic
-reconstructed from `SKYROADS.EXE` (16-bit real-mode MZ, 18 KB). Rules: faithful first,
+reconstructed from `SKYROADS.EXE` (16-bit real-mode MZ, DIET-packed; unpack with deark,
+see `native/re/NOTES.md`). Rules: faithful first,
 deterministic integer simulation, 8-bit paletted framebuffer, SDL only in `main.c`. See
 `native/README.md`. The Three.js prototype is frozen in `legacy-web/`. `tools/` (Python)
 remains the reference decoder implementation; `native/tools/verify_extract.py` checks the
@@ -20,9 +21,11 @@ C decoders against it.
 
 ## Original game specs
 
-- 320×200 VGA mode 13h, 256 colours (6-bit DAC). Layout: world backdrop 320×138 at
-  y=0, road view over it, dashboard 320×71 at y=129.
-- Logic paced on the VGA retrace, **70 Hz assumed** until read from the EXE.
+- 320×200: VGA mode 13h (256 colours, 6-bit DAC) or EGA mode 0Dh (16 colours, the
+  CMAP dither pairs). Layout: world backdrop 320×138 at y=0, road view over it,
+  dashboard 320×71 at y=129.
+- **36 Hz game tick** (PIT at 180 Hz, frame counter on 2 of 10 interrupts), one
+  physics step per tick with catch-up.
 - Road: 7 tiles wide, up to 237 rows; 31 roads in `ROADS.LZS` (0 = demo, then 10
   worlds × 3 roads).
 - Inputs: Left/Right strafe, Up accelerate, Down brake, Space jump.
@@ -41,7 +44,7 @@ C decoders against it.
 | `TREKDAT.LZS` | u16 size (24,716), u16 18,072, LZSS; 312 draw lists = 52 depths × 6 faces. Not decoded. |
 | `SFX.SND` | 12-byte offset header + 8-bit unsigned PCM 11,025 Hz (5 effects). `INTRO.SND` raw PCM. |
 | `MUZAX.LZS` | OPL2 music, 9 tracks; format unknown. |
-| `DEMO.REC` | One input byte per tick (6,398 ticks). |
+| `DEMO.REC` | One input byte per 1/40 row of the demo road, index `z*40>>16`: bits 0–1 thrust+1, 2–3 lateral+1, 4 jump (idle = 0x05). |
 | `SKYROADS.CFG` | 66 bytes: settings + road completion flags. |
 | `LOGO.PCX` | PCX v5, 8 bpp, RLE, 256-colour palette. |
 
@@ -53,8 +56,9 @@ src/lzs.c      LZSS + CMAP/PICT scanner                          gauges, stand-i
 src/roads.c    ROADS.LZS                            src/game.c    sim state + fixed tick (free camera)
 src/pcx.c      LOGO.PCX                             src/main.c    SDL3 front-end (only SDL user)
 src/gauge.c    gauge .DAT tables                    tools/        dumplevel, lzsinfo, verify_extract.py,
-src/assets.c   loads the game directory                           regress.sh, groundtruth/ (DOSBox-X rig)
-                                                    re/           Ghidra scripts, NOTES.md
+src/assets.c   loads the game directory                           simtrace, regress.sh, groundtruth/
+src/sim.c      ship physics ported from the EXE     tests/        run_traces.sh + expected.txt
+                                                    re/           scan.py, Ghidra script, NOTES.md
 ```
 
 Palette banks in the framebuffer (`render.h`): level 0–71, world 72–185, dashboard
@@ -63,8 +67,10 @@ Palette banks in the framebuffer (`render.h`): level 0–71, world 72–185, das
 ## Coding rules
 
 - C11, `-Wall -Wextra -Wshadow` clean, `.clang-format` (LLVM, 4 spaces, 110 cols).
-- No floats and no pointers in simulation state (`sr_game`); 16.16 fixed point
-  (`SR_FIX`). The renderer may use doubles until TREKDAT replaces it.
+- No floats and no pointers in simulation state (`sr_ship`, `sr_game`); keep the
+  original's integer widths and signedness (u16 x/y, i32 speed/z, truncating
+  division). The renderer may use doubles until TREKDAT replaces it.
+- `native/tests/run_traces.sh` must stay green: the demo replay is the physics test.
 - No gameplay behaviour without a traced source in `SKYROADS.EXE`, documented in
   `native/re/NOTES.md` with the address. Guesses stay in the viewer, clearly labelled.
 - Decoders must stay byte-identical to `tools/skyroads_extractor.py`

@@ -52,6 +52,7 @@ add_library(srcore STATIC
   src/gauge.c
   src/assets.c
   src/render.c
+  src/sim.c
   src/game.c
 )
 target_include_directories(srcore PUBLIC src)
@@ -66,7 +67,11 @@ target_link_libraries(dumplevel PRIVATE srcore)
 add_executable(lzsinfo tools/lzsinfo.c)
 target_link_libraries(lzsinfo PRIVATE srcore)
 
-foreach(t srcore skyroads dumplevel lzsinfo)
+# Headless ship simulation: DEMO.REC replay and smoke runs.
+add_executable(simtrace tools/simtrace.c)
+target_link_libraries(simtrace PRIVATE srcore)
+
+foreach(t srcore skyroads dumplevel lzsinfo simtrace)
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4)
   else()

@@ -24,3 +24,7 @@ __pycache__/
 native/re/out/
 native/re/gt/
 native/re/ghidra-proj/
+
+# Unpacked EXE (DIET): derived from the copyrighted binary, local only
+native/re/*.EXE
+native/re/*.exe
