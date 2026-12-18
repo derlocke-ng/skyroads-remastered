@@ -117,13 +117,13 @@ jobs:
           cat > notes.md <<'NOTES'
           **Windows x64** — Extract the ZIP and open skyroads.exe.
 
-          **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64.bin` and then `./SkyRoads-Linux-x86_64.bin`. SDL is included. No AppImage runtime or FUSE is needed.
+          **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. SDL is included. No AppImage runtime or FUSE is needed.
 
           Drop your own extracted DOS SkyRoads folder or ROADS.LZS onto the window. Keep the game files together. No DOS data is included.
 
           Choose Select Road and press Enter. Use Up to accelerate and Space to jump. Esc pauses, Backspace rewinds, F1 opens settings, F4 changes filters and M mutes.
           NOTES
-          files=(SkyRoads-Linux-x86_64.bin SkyRoads-Windows-x64.zip THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
+          files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
           if grep -q '  SkyRoads-x86_64\.AppImage$' linux.sha256; then files+=(SkyRoads-x86_64.AppImage); fi
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi

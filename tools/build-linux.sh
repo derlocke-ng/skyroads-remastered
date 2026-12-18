@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 package=${1:-package}
 dist=${2:-dist}
 mkdir -p "$dist"
-bin=SkyRoads-Linux-x86_64.bin
+bin=SkyRoads-Linux-x86_64
 install -m755 "$package/skyroads" "$dist/$bin"
 strip --strip-unneeded "$dist/$bin"
 {
