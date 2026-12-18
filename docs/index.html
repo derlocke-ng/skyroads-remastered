@@ -42,7 +42,7 @@
           <a class="button" href="#play"><svg><use href="#down"/></svg>Download</a>
           <a class="link" href="#story">Making of <svg><use href="#arrow"/></svg></a>
         </div>
-        <small>Requires your own DOS game files. Android is in preview.</small>
+        <small>Requires your own DOS game files.</small>
       </div>
       <figure class="monitor" aria-label="Gameplay screenshots" aria-roledescription="carousel">
         <a id="zoom" href="screenshots/red-heat.png" aria-label="Enlarge screenshot">
@@ -89,7 +89,7 @@
       </ol>
     </div>
     <div class="downloads">
-      <div class="version"><span>Choose your build</span><a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest">v0.2.0 <svg><use href="#out"/></svg></a></div>
+      <div class="version"><span>Choose your build</span><a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest">v0.2.1 <svg><use href="#out"/></svg></a></div>
       <article>
         <h3><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 4l9-1.3V11H1zm11-1.6L23 1v10H12zM1 13h9v8.3L1 20zm11 0h11v10l-11-1.5z"/></svg>Windows <small>x64</small></h3>
         <a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip" aria-label="Download Windows ZIP"><svg><use href="#down"/></svg>ZIP</a>
@@ -103,9 +103,10 @@
 ./SkyRoads-Linux-x86_64</code></pre>
       </article>
       <article>
-        <h3><svg viewBox="0 0 24 24"><path d="M2 17a10 10 0 1 1 20 0ZM6 9 3 4m15 5 3-5M7 13h1m8 0h1"/></svg>Android <small>8+ preview</small></h3>
+        <h3><svg viewBox="0 0 24 24"><path d="M2 17a10 10 0 1 1 20 0ZM6 9 3 4m15 5 3-5M7 13h1m8 0h1"/></svg>Android <small>8+</small></h3>
         <a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Android.apk" aria-label="Download Android APK"><svg><use href="#down"/></svg>APK</a>
-        <p>Install on ARM64 or x86-64. Tap <strong>Open Game ZIP</strong>. The app keeps a private copy. Preview signing keys change between builds. Uninstalling to switch builds clears your saves and the copy.</p>
+        <p>Install on ARM64 or x86-64 and tap <strong>Open Game ZIP</strong>. From v0.2.1 onward, choose <strong>Update</strong> to keep your saves and ZIP.</p>
+        <p><strong>On v0.2.0?</strong> Keep your original ZIP and uninstall once. This deletes local saves, settings and the app’s copy of the ZIP.</p>
       </article>
       <div class="extras"><a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest">Releases &amp; optional AppImage</a><a href="https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt">Checksums</a></div>
     </div>
@@ -153,6 +154,7 @@
       <details><summary>Do the roads change on a replay?</summary><p>The layout, fuel, gravity and oxygen stay the same. Each extra win adds a mark next to the road, up to seven on screen.</p></details>
       <details><summary>Which ZIP should I open?</summary><p>Use your original DOS game archive. On Windows, unpack the remaster first. The ZIP containing <code>skyroads.exe</code> only contains the port, guide and notices. No game data is bundled.</p></details>
       <details><summary>Can I change the graphics?</summary><p>Open Settings or press F4. Sharp preserves the pixels. Smooth softens them. Scale3x rounds edges across the scene, while Sprites 3x targets the ship and explosions.</p></details>
+      <details><summary>Why is my phone silent?</summary><p>Load the DOS ZIP, then check your phone’s media volume and the game’s Settings. Volume starts at 10%. Music needs <code>MUZAX.LZS</code> and sound effects need <code>SFX.SND</code> alongside <code>ROADS.LZS</code>. If playback is unavailable, returning to the game from the home screen reconnects the audio output.</p></details>
       <details><summary>Where are the saves?</summary><p>On desktop, SDL stores profiles under <code>derlocke-ng/SkyRoads Remastered</code> in your user preferences. Android keeps them in private app storage. Your DOS files stay untouched.</p></details>
     </div>
   </section>

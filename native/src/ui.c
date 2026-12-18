@@ -200,7 +200,7 @@ int sr_ui_volume_at(sr_session *s, int x, int y, int dragging) {
     return 1;
 }
 
-static void menu(sr_fb *fb, const sr_session *s) {
+static void menu(sr_fb *fb, const sr_session *s, const sr_assets *a) {
     const sr_profile *p = &s->profile;
     const sr_game *g = &s->game;
     static const char *main_menu[] = {"SELECT ROAD", "LOAD GAME",   "WATCH DEMO",
@@ -275,8 +275,14 @@ static void menu(sr_fb *fb, const sr_session *s) {
             }
             if (item == SR_SET_INTEGER) right = onoff(p->integer);
             if (item == SR_SET_FULLSCREEN) right = onoff(p->fullscreen);
-            if (item == SR_SET_MUSIC) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
-            if (item == SR_SET_EFFECTS) right = (s->audio_available & 2) ? onoff(p->effects) : "UNAVAILABLE";
+            if (item == SR_SET_MUSIC)
+                right = !a->muzax_len              ? "NO MUZAX.LZS"
+                        : (s->audio_available & 1) ? onoff(p->music)
+                                                   : "UNAVAILABLE";
+            if (item == SR_SET_EFFECTS)
+                right = !a->sfx_len                ? "NO SFX.SND"
+                        : (s->audio_available & 2) ? onoff(p->effects)
+                                                   : "UNAVAILABLE";
             if (item == SR_SET_REWIND) right = onoff(p->rewind);
             break;
         }
@@ -390,7 +396,7 @@ void sr_ui_draw_at(sr_fb *fb, const sr_assets *a, const sr_session *s, u32 elaps
         help(fb, a, s);
     else
         backdrop(fb, a, s->screen == SR_TITLE);
-    menu(fb, s);
+    menu(fb, s, a);
     if (s->rewinding) {
         banner(fb, 8, "<< REWIND");
         sr_fb_fill_rect(fb, 100, 19, 120, 2, INK);

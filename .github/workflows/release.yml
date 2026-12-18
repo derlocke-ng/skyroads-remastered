@@ -98,18 +98,18 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y ninja-build
           fi
-      - name: Build, sign and verify the Android preview
+      - name: Build and verify the unsigned Android package
         env:
-          SR_ANDROID_KEYSTORE: ${{ runner.temp }}/skyroads-preview.jks
+          SR_ANDROID_UNSIGNED: '1'
         run: |
-          native/android/build.sh dist/SkyRoads-Android.apk
+          native/android/build.sh dist/unsigned.apk
           cd dist
-          sha256sum SkyRoads-Android.apk > android.sha256
+          sha256sum unsigned.apk > android.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SkyRoads-Android
           path: |
-            dist/SkyRoads-Android.apk
+            dist/unsigned.apk
             dist/android.sha256
           if-no-files-found: error
           retention-days: 7
@@ -117,6 +117,7 @@ jobs:
   publish:
     needs: [native, android]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    environment: android-release
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -126,19 +127,42 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - name: Check for an unreleased version
+      - name: Check VERSION against published tags
         id: version
         run: |
           version=$(<VERSION)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || exit 1
-          tag=$(git ls-remote --tags origin "refs/tags/v$version")
-          if [[ -z "$tag" ]]; then echo "new=$version" >> "$GITHUB_OUTPUT"; fi
+          code=$(native/android/version-code.sh "$version")
+          tags=$(git ls-remote --refs --tags origin 'refs/tags/v[0-9]*')
+          versions=$(sed -n 's|^.*refs/tags/v||p' <<< "$tags")
+          if grep -Fqx "$version" <<< "$versions"; then exit 0; fi
+          while read -r previous; do
+            [[ -n "$previous" ]] || continue
+            previous_code=$(native/android/version-code.sh "$previous")
+            if (( code <= previous_code )); then
+              echo "VERSION must increase past $previous" >&2
+              exit 1
+            fi
+          done <<< "$versions"
+          echo "new=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.version.outputs.new != ''
         with:
           pattern: SkyRoads-*
           path: dist
           merge-multiple: true
+      - name: Verify the Android artifact and prepare signing tools
+        if: steps.version.outputs.new != ''
+        run: |
+          (cd dist && sha256sum --strict --check android.sha256)
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          fi
+      - name: Sign and verify the release APK
+        if: steps.version.outputs.new != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: native/android/sign-release.sh dist/unsigned.apk dist/SkyRoads-Android.apk
       - name: Verify and publish the tested packages
         if: steps.version.outputs.new != ''
         env:
@@ -146,16 +170,21 @@ jobs:
           VERSION: ${{ steps.version.outputs.new }}
         run: |
           cd dist
-          cat linux.sha256 windows.sha256 android.sha256 | tr -d '\r' > SHA256SUMS.txt
+          cat linux.sha256 windows.sha256 | tr -d '\r' > SHA256SUMS.txt
+          sha256sum SkyRoads-Android.apk >> SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
           cat > notes.md <<'NOTES'
           **Windows x64** — Extract SkyRoads-Windows-x64.zip and open skyroads.exe.
 
           **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. SDL is included. No AppImage runtime or FUSE is needed.
 
-          **Android preview** — Install SkyRoads-Android.apk on Android 8 or newer (ARM64 or x86-64). Tap Open Game ZIP and select your original DOS SkyRoads ZIP. Slide on the left pad to steer and accelerate. Tap Jump on the right. Hold REW to rewind.
+          **Android 8+ (ARM64 or x86-64)** — Install SkyRoads-Android.apk. Tap **Open Game ZIP** and select your original DOS SkyRoads ZIP. Slide on the left pad to steer and accelerate. Tap **Jump** on the right. Hold **REW** to rewind.
 
-          Each Android preview has a temporary signing key. Changing previews requires uninstalling the previous build, which clears saves and the private copy of the ZIP.
+          **Android audio** — Playback starts after the ZIP loads and reconnects when the game returns to the foreground. Settings shows if the ZIP is missing MUZAX.LZS (music) or SFX.SND (effects). Volume starts at 10%.
+
+          **Updating on Android** — From v0.2.1 onward, install official APKs over the existing app to keep saves, settings and the imported ZIP.
+
+          **Still on Android v0.2.0?** Keep your original ZIP. That build used a temporary signing key, so you must uninstall it once before installing the new APK. Uninstalling deletes local saves, settings and the app’s copy of the ZIP.
 
           On desktop, drop your own DOS SkyRoads ZIP, game folder or ROADS.LZS onto the launcher. Keep the DOS ZIP compressed. No original data is included.
 
@@ -163,8 +192,8 @@ jobs:
           NOTES
           files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip SkyRoads-Android.apk THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
           if grep -q '  SkyRoads-x86_64\.AppImage$' linux.sha256; then files+=(SkyRoads-x86_64.AppImage); fi
-          flags=()
-          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          flags=(--latest)
+          if [[ "$VERSION" == *-* ]]; then flags=(--prerelease); fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
             --title "SkyRoads Remastered v$VERSION" --notes-file notes.md "${flags[@]}" \
             "${files[@]}"

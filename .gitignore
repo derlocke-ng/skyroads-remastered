@@ -20,6 +20,8 @@ data-path.txt.tmp
 *.idsig
 *.jks
 *.keystore
+*.p12
+*.pfx
 
 # Legacy web
 legacy-web/node_modules/

@@ -184,7 +184,7 @@ and saves locally without writing the DOS file.
 
 The DOS intro sequence (4591), exact shadow and LCD masks, EGA mode,
 PC speaker output and the original completion animation (0F05) remain
-outside the native preview.
+outside the native release.
 
 ## Corrections to earlier documents
 

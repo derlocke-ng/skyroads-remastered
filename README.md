@@ -19,7 +19,7 @@ game files. You can play directly from your DOS game ZIP without DOSBox.
 | --- | --- | --- |
 | Windows x64 | [Windows ZIP](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip) | Extract the ZIP and open `skyroads.exe`. |
 | Linux x86-64 | [Linux binary](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Linux-x86_64) | Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. |
-| Android 8+ (ARM64 or x86-64) | [Android preview APK](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Android.apk) | Install the APK and tap **Open Game ZIP**. |
+| Android 8+ (ARM64 or x86-64) | [Android APK](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Android.apk) | Install the APK and tap **Open Game ZIP**. |
 
 [Release notes and optional AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt) · [Dependency notices](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/THIRD-PARTY-NOTICES.txt)
 
@@ -33,7 +33,7 @@ game files. You can play directly from your DOS game ZIP without DOSBox.
    Accelerate with Up and jump gaps with Space. Fly through the last tunnel
    to finish. Choose **Watch Demo** to see a complete run.
 
-## Android preview
+## Android
 
 The app keeps a private copy of the selected ZIP and opens it on subsequent
 launches. Tap **ZIP** on the title screen to replace it. Tap **Select Road**,
@@ -41,9 +41,19 @@ then tap the road you want. Slide your left thumb up to accelerate, down to
 brake and diagonally to steer while accelerating. Tap **Jump** on the right,
 hold **REW** to rewind, or tap **Pause** for saves and settings.
 
-**Keep the original ZIP.** Each preview build uses a temporary signing key.
-Installing another preview requires uninstalling the previous build, which
-removes the private copy and local saves.
+**Updating from v0.2.1 or later?** Install the new official APK over the
+existing app. Choose **Update** to keep your saves, settings and imported ZIP.
+
+**Still on v0.2.0?** Keep your original ZIP. That APK used a temporary
+signing key, so you need to uninstall it once before installing v0.2.1 or
+later. Uninstalling deletes local saves, settings and the app’s copy of
+the ZIP. Tap **Open Game ZIP** to import your original again.
+
+**No sound?** After loading the ZIP, open **Settings**. Check **Music** and
+**Sound Effects**, the volume slider and your phone’s media volume. If you see
+**NO MUZAX.LZS** or **NO SFX.SND**, import a complete ZIP with the indicated
+file beside `ROADS.LZS`. If playback is unavailable, switch back to the game
+from the home screen to reconnect the audio output.
 
 ## Controls
 
@@ -135,7 +145,7 @@ one of its 1,703 ticks. In a separate test, all 248 sampled road frames match
 the original VGA drawing routines pixel for pixel. Those checks cover the
 demo and the road layer. The front end is new, the shadow and dashboard
 lettering are approximations, and the animated DOS intro is still missing.
-This is a single-player preview.
+The game is single-player.
 
 See the [development guide](native/README.md) for replay tests, data tools,
 the free camera and build options. The [reverse-engineering notes](native/re/NOTES.md)

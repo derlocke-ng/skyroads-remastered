@@ -40,9 +40,19 @@ signature, native libraries and 16 KiB alignment. It builds SDLActivity from
 the same SDL sources as the native libraries. Use `SDL_SOURCE` to specify
 an existing SDL checkout.
 
-Local builds reuse `~/.android/skyroads-preview.jks` by default. CI sets
-`SR_ANDROID_KEYSTORE` to a temporary path. A different signing key requires
-uninstalling the installed preview, which deletes its local data.
+Local builds reuse `~/.android/skyroads-debug.jks` by default. Set
+`SR_ANDROID_KEYSTORE` to reuse an existing development keystore. Test these
+builds on a separate device or emulator. Switching between development and
+official signing keys requires uninstalling the app and clears its data.
+
+CI sets `SR_ANDROID_UNSIGNED=1` to build an aligned APK without a private key.
+Only the publish job on `main` uses the `android-release` GitHub environment.
+It supplies `ANDROID_KEYSTORE_BASE64` (the PKCS12 keystore with alias
+`skyroads-release`) and `ANDROID_KEYSTORE_PASSWORD` to
+[`sign-release.sh`](android/sign-release.sh). The script checks the signature,
+[public certificate fingerprint](android/release-cert.sha256), package ID,
+version and alignment before the workflow hashes and publishes the signed APK.
+Keep an offline backup of the original keystore and password for future updates.
 
 ## Development controls
 
@@ -86,8 +96,10 @@ SDL devices. Only the publish job on `main` can write releases. A new
 [`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
 Linux binary, Windows ZIP, Android APK, dependency notices and `SHA256SUMS.txt`. The
 AppImage is included when its separate packaging and launch test passes.
-A suffix such as `-rc.1` selects
-a prerelease. Existing tags are left alone.
+Use `major.minor.patch` with minor and patch below 100. The optional suffix
+`-rc.1` through `-rc.98` selects a prerelease. The final build ranks above all
+its release candidates. Existing tags are left alone and every new version must
+increase the [Android version code](android/version-code.sh).
 
 To package the default Linux build locally, run
 `cmake --install native/build --prefix package`, then `tools/build-linux.sh`.

@@ -287,11 +287,13 @@ typedef struct {
     SDL_Gamepad *pad;
     SDL_AudioStream *stream;
     sr_audio *mixer;
+    Uint64 audio_retry_at;
+    int audio_retries;
     int track;
     char *prefs;
     zip_import import;
     const char *error;
-    bool browsing, capture, block_jump, volume_drag;
+    bool browsing, capture, block_jump, volume_drag, audio_enabled;
     int gain;
     int axis[2];
 } app;
@@ -314,6 +316,66 @@ static void *read_pref(const app *run, const char *name, size_t *size) {
     return SDL_LoadFile(path, size);
 }
 
+static bool audio_open(app *run) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        SDL_Log("Audio initialization failed: %s", SDL_GetError());
+        return false;
+    }
+    const SDL_AudioSpec source = {SDL_AUDIO_S16, 2, SR_AUDIO_RATE};
+    SDL_AudioSpec output = source;
+#ifdef SDL_PLATFORM_ANDROID
+    /* Request a standard phone output rate. SDL resamples the 43.2 kHz DOS
+     * mixer without changing the music tempo or the pitch of effects. */
+    output.freq = 48000;
+#endif
+    SDL_AudioStream *stream =
+        SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &output, NULL, NULL);
+    if (!stream || !SDL_SetAudioStreamFormat(stream, &source, NULL) ||
+        !SDL_SetAudioStreamGain(stream, 0.0f) || !SDL_ResumeAudioStreamDevice(stream)) {
+        SDL_Log("Audio playback failed (%s): %s", SDL_GetCurrentAudioDriver(), SDL_GetError());
+        if (stream) SDL_DestroyAudioStream(stream);
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return false;
+    }
+    run->stream = stream;
+    run->gain = -1;
+#ifdef SDL_PLATFORM_ANDROID
+    SDL_Log("SkyRoads audio opened with %s", SDL_GetCurrentAudioDriver());
+#endif
+    return true;
+}
+
+/* Wait for a valid game before opening playback. On Android the initial
+ * document picker backgrounds the activity and can invalidate its device. */
+static void audio_init(app *run) {
+    sr_session *s = &run->session;
+    s->audio_available = 0;
+    run->audio_retry_at = 0;
+    if (!run->audio_enabled || !run->assets.nlevels) return;
+    if (!run->stream && !audio_open(run)) {
+#ifdef SDL_PLATFORM_ANDROID
+        /* SDL can initialize AAudio even when opening the output fails. */
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "openslES");
+        audio_open(run);
+        SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+        /* A fresh install can race Android's audio service registering the
+         * app. Retry without sleeping in the render loop. */
+        if (!run->stream && run->audio_retries < 3) {
+            run->audio_retry_at = SDL_GetTicks() + (1000u << run->audio_retries++);
+            return;
+        }
+#endif
+        if (!run->stream) {
+            sr_session_message(s, "AUDIO DEVICE UNAVAILABLE");
+            return;
+        }
+    }
+#ifdef SR_MUSIC
+    if (run->assets.muzax_len) s->audio_available |= 1;
+#endif
+    if (run->assets.sfx_len) s->audio_available |= 2;
+}
+
 static void restore(app *run) {
     sr_session *s = &run->session;
     int touch = s->touch;
@@ -326,12 +388,8 @@ static void restore(app *run) {
         SDL_free(save);
     } else
         sr_session_import_cfg(s, run->assets.cfg, run->assets.cfg_len);
-    if (run->stream) {
-#ifdef SR_MUSIC
-        if (run->assets.muzax_len) s->audio_available |= 1;
-#endif
-        if (run->assets.sfx_len) s->audio_available |= 2;
-    }
+    run->audio_retries = 0;
+    audio_init(run);
 }
 
 static void persist(app *run) {
@@ -518,21 +576,9 @@ static void finish_import(app *run, bool quitting) {
     SDL_zero(*job);
 }
 
-static void audio_init(app *run) {
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
-    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, SR_AUDIO_RATE};
-    run->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    /* Open paused and silent. No buffer can play at SDL's full default gain
-     * while the user's profile is being loaded. */
-    if (run->stream) {
-        SDL_SetAudioStreamGain(run->stream, 0.0f);
-        run->gain = -1;
-        SDL_ResumeAudioStreamDevice(run->stream);
-    }
-}
-
 /* Queue short blocks on the main thread. No callback reads mutable assets or game state. */
 static void pump_audio(app *run) {
+    if (run->audio_retry_at && SDL_GetTicks() >= run->audio_retry_at) audio_init(run);
     if (!run->stream || !run->assets.nlevels) return;
     sr_session *s = &run->session;
     int volume = s->profile.muted ? 0 : s->profile.volume;
@@ -784,6 +830,21 @@ static void events(app *run, bool image) {
             if (dialog) SDL_free(e.user.data1);
             break;
         }
+#ifdef SDL_PLATFORM_ANDROID
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+        case SDL_EVENT_AUDIO_DEVICE_REMOVED:
+            if (e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED && e.adevice.recording) break;
+            /* A disconnected default device can consume samples silently.
+             * Rebind both music and effects to the current output route. */
+            if (run->stream) {
+                SDL_DestroyAudioStream(run->stream);
+                run->stream = NULL;
+                SDL_QuitSubSystem(SDL_INIT_AUDIO);
+            }
+            run->audio_retries = 0;
+            audio_init(run);
+            break;
+#endif
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             run->volume_drag = false;
@@ -956,6 +1017,7 @@ int main(int argc, char **argv) {
     o.touch = true;
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Game");
 #endif
     run.session.touch = o.touch;
     if (o.touch) SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
@@ -975,7 +1037,7 @@ int main(int argc, char **argv) {
         SDL_SetWindowFullscreen(run.v.win, true);
 #endif
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-        if (!o.muted && !o.image) audio_init(&run);
+        run.audio_enabled = !o.muted && !o.image;
     }
     if (!discover(&run, &o)) {
         if (o.list || o.image || o.mode >= 0 || o.roads || (o.data && o.frames >= 0)) {

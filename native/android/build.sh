@@ -8,8 +8,7 @@ ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
 platform="$sdk/platforms/${ANDROID_PLATFORM_NAME:-android-36}/android.jar"
 export PATH="$sdk/build-tools/${ANDROID_BUILD_TOOLS:-36.0.0}:$PATH"
 version=$(<"$root/../VERSION")
-IFS=. read -r major minor patch <<< "${version%%-*}"
-code=$((major * 1000000 + minor * 10000 + patch * 100 + 99))
+code=$("$root/android/version-code.sh" "$version")
 out=${1:-"$root/../dist/SkyRoads-Android.apk"}
 mkdir -p "$build" "$(dirname "$out")"
 work=$(mktemp -d "$build/package.XXXXXX")
@@ -42,15 +41,19 @@ aapt2 link -I "$platform" --manifest "$root/android/AndroidManifest.xml" -A "$wo
 (cd "$work" && zip -q -0 base.apk classes.dex lib/*/*.so)
 zipalign -P 16 -f 4 "$work/base.apk" "$work/aligned.apk"
 
-# Use a private local development key. CI creates a fresh key for preview builds.
-key=${SR_ANDROID_KEYSTORE:-"$HOME/.android/skyroads-preview.jks"}
-if [[ ! -f "$key" ]]; then
-    mkdir -p "$(dirname "$key")"
-    keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias skyroadspreview \
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SkyRoads Preview"
+# CI hands the aligned APK to the protected release job. Local builds use a development key.
+if [[ ${SR_ANDROID_UNSIGNED:-0} == 1 ]]; then
+    cp "$work/aligned.apk" "$out"
+else
+    key=${SR_ANDROID_KEYSTORE:-"$HOME/.android/skyroads-debug.jks"}
+    if [[ ! -f "$key" ]]; then
+        mkdir -p "$(dirname "$key")"
+        keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias skyroadsdebug \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SkyRoads Development"
+    fi
+    apksigner sign --v4-signing-enabled false --ks "$key" --ks-pass pass:android --out "$out" "$work/aligned.apk"
+    apksigner verify --verbose "$out"
 fi
-apksigner sign --ks "$key" --ks-pass pass:android --out "$out" "$work/aligned.apk"
-apksigner verify --verbose "$out"
 zipalign -c -P 16 4 "$out"
 aapt2 dump badging "$out" > "$work/package.txt"
 grep -F "versionName='$version'" "$work/package.txt"
