@@ -5,17 +5,28 @@ cd "$(dirname "$0")/.."
 package=${1:-package}
 dist=${2:-dist}
 version=$(<VERSION)
+image=SkyRoads-x86_64.AppImage
+repo=${GITHUB_REPOSITORY:-derlocke-ng/skyroads-remastered}
+update="gh-releases-zsync|${repo%/*}|${repo#*/}|latest|$image.zsync"
 mkdir -p "$dist"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-runtime=${APPIMAGE_RUNTIME:-$work/runtime-x86_64}
-if [[ -z ${APPIMAGE_RUNTIME:-} ]]; then
-    curl --fail --location --retry 3 --silent --show-error \
-        https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 \
-        -o "$runtime"
-fi
-printf '%s  %s\n' 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46 "$runtime" | sha256sum --check
+# appimagetool bundles mksquashfs, desktop-file-validate and zsyncmake.
+stage_tool() {
+    local source=$1 release=$2 digest=$3 target="$work/${2##*/}"
+    if [[ -n "$source" ]]; then
+        cp "$source" "$target"
+    else
+        curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/AppImage/$release" -o "$target"
+    fi
+    printf '%s  %s\n' "$digest" "$target" | sha256sum --check
+}
+stage_tool "${APPIMAGETOOL:-}" appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+    ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+stage_tool "${APPIMAGE_RUNTIME:-}" type2-runtime/releases/download/20251108/runtime-x86_64 \
+    2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 app=$work/AppDir
 mkdir "$app"
@@ -33,15 +44,25 @@ Categories=Game;ArcadeGame;
 Terminal=false
 DESKTOP
 
-output="$dist/SkyRoads-x86_64.AppImage"
-mksquashfs "$app" "$work/game.squashfs" -noappend -root-owned -comp zstd -no-progress -quiet
-cat "$runtime" "$work/game.squashfs" > "$work/game.AppImage"
-chmod +x "$work/game.AppImage"
 (
     cd "$work"
-    ./game.AppImage --appimage-extract-and-run --version | grep -Fx "SkyRoads Remastered v$version"
-    SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy ./game.AppImage --appimage-extract-and-run \
+    chmod +x appimagetool-x86_64.AppImage
+    # Keep the zsync URL relative to the release asset, even inside another AppImage.
+    OWD="$PWD" ARCH=x86_64 VERSION="$version" ./appimagetool-x86_64.AppImage \
+        --appimage-extract-and-run --runtime-file "$PWD/runtime-x86_64" -u "$update" AppDir "$image"
+
+    "./$image" --appimage-updateinformation | grep -Fx "$update"
+    "./$image" --appimage-extract skyroads.desktop
+    grep -Fx "X-AppImage-Version=$version" squashfs-root/skyroads.desktop
+    sha1=$(sha1sum "$image")
+    grep -aFx "Filename: $image" "$image.zsync"
+    grep -aFx "URL: $image" "$image.zsync"
+    grep -aFx "SHA-1: ${sha1%% *}" "$image.zsync"
+
+    "./$image" --appimage-extract-and-run --version | grep -Fx "SkyRoads Remastered v$version"
+    SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy "./$image" --appimage-extract-and-run \
         --saves prefs --frames 2 --shot launcher.bmp
     test -s launcher.bmp
 )
-install -m755 "$work/game.AppImage" "$output"
+install -m755 "$work/$image" "$dist/"
+install -m644 "$work/$image.zsync" "$dist/"

@@ -19,9 +19,14 @@ game files. You can play directly from your DOS game ZIP without DOSBox.
 | --- | --- | --- |
 | Windows x64 | [Windows ZIP](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip) | Extract the ZIP and open `skyroads.exe`. |
 | Linux x86-64 | [Linux binary](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Linux-x86_64) | Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. |
+| Linux x86-64 | [AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-x86_64.AppImage) | Open in [Gear Lever](https://github.com/mijorus/gearlever) and add it to your app menu for updates. |
 | Android 8+ (ARM64 or x86-64) | [Android APK](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Android.apk) | Install the APK and tap **Open Game ZIP**. |
 
-[Release notes and optional AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt) · [Dependency notices](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/THIRD-PARTY-NOTICES.txt)
+[Release notes](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt) · [Dependency notices](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/THIRD-PARTY-NOTICES.txt)
+
+**Already using an AppImage from v0.2.2 or earlier?** Download the new
+AppImage once and replace the old copy in Gear Lever. From v0.2.3 onward,
+Gear Lever finds stable releases and reads the `.zsync` file for you.
 
 1. Select your **original DOS SkyRoads ZIP**. Keep the game files together
    alongside `ROADS.LZS` at the root of the ZIP or in a folder inside it.

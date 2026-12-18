@@ -94,8 +94,8 @@ native/build/dumplevel skyroads-dos/ --map 7 /tmp/map.ppm
 Windows and Android. Both desktop jobs run CTest and launch their final package with dummy
 SDL devices. Only the publish job on `main` can write releases. A new
 [`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
-Linux binary, Windows ZIP, Android APK, dependency notices and `SHA256SUMS.txt`. The
-AppImage is included when its separate packaging and launch test passes.
+Linux binary, AppImage and matching `.zsync` file, Windows ZIP, Android APK,
+dependency notices and `SHA256SUMS.txt`.
 Use `major.minor.patch` with minor and patch below 100. The optional suffix
 `-rc.1` through `-rc.98` selects a prerelease. The final build ranks above all
 its release candidates. Existing tags are left alone and every new version must
@@ -103,9 +103,16 @@ increase the [Android version code](android/version-code.sh).
 
 To package the default Linux build locally, run
 `cmake --install native/build --prefix package`, then `tools/build-linux.sh`.
-For an AppImage as well, install squashfs-tools and run
-`tools/build-appimage.sh`. The script verifies the runtime's SHA-256
-before packaging. Set `APPIMAGE_RUNTIME` to a local copy for offline use.
+Run `tools/build-appimage.sh` to package the same binary as an AppImage.
+The script downloads appimagetool and the type 2 runtime and checks both
+SHA-256 hashes. For offline builds, set `APPIMAGETOOL` and `APPIMAGE_RUNTIME`
+to local copies of the pinned files.
+
+Gear Lever reads the embedded `gh-releases-zsync` source and looks for
+`SkyRoads-x86_64.AppImage.zsync` on the latest stable GitHub release.
+The build uses `GITHUB_REPOSITORY` (defaults to `derlocke-ng/skyroads-remastered`)
+and checks the embedded source, desktop version, relative URL and AppImage
+hash before staging both files.
 
 ## Verification
 

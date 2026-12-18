@@ -46,14 +46,12 @@ jobs:
       - name: Package and launch the Linux binary
         if: runner.os == 'Linux'
         run: tools/build-linux.sh
-      - name: Package and launch the optional AppImage
+      - name: Package the AppImage and verify Gear Lever updates
         if: runner.os == 'Linux'
-        continue-on-error: true
         run: |
-          sudo apt-get install -y --no-install-recommends squashfs-tools
           tools/build-appimage.sh
           cd dist
-          sha256sum SkyRoads-x86_64.AppImage >> linux.sha256
+          sha256sum SkyRoads-x86_64.AppImage SkyRoads-x86_64.AppImage.zsync >> linux.sha256
       - name: Package and launch the Windows ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -178,6 +176,8 @@ jobs:
 
           **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. SDL is included. No AppImage runtime or FUSE is needed.
 
+          **Gear Lever** — Open SkyRoads-x86_64.AppImage in [Gear Lever](https://github.com/mijorus/gearlever) and add it to your app menu. If you have v0.2.2 or earlier, replace it once. Gear Lever checks future stable releases using the embedded update source and fetches the .zsync file for you.
+
           **Android 8+ (ARM64 or x86-64)** — Install SkyRoads-Android.apk. Tap **Open Game ZIP** and select your original DOS SkyRoads ZIP. Slide on the left pad to steer and accelerate. Tap **Jump** on the right. Hold **REW** to rewind.
 
           **Android audio** — The game now reopens the audio output after a full pause, including a trip to the ZIP picker. Settings shows if the ZIP is missing MUZAX.LZS (music) or SFX.SND (effects). Volume starts at 10%.
@@ -191,7 +191,7 @@ jobs:
           Choose Select Road and press Enter. Use Up to accelerate and Space to jump. Esc pauses, Backspace rewinds, F1 opens settings, F4 changes filters and M mutes.
           NOTES
           files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip SkyRoads-Android.apk THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
-          if grep -q '  SkyRoads-x86_64\.AppImage$' linux.sha256; then files+=(SkyRoads-x86_64.AppImage); fi
+          files+=(SkyRoads-x86_64.AppImage SkyRoads-x86_64.AppImage.zsync)
           flags=(--latest)
           if [[ "$VERSION" == *-* ]]; then flags=(--prerelease); fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
