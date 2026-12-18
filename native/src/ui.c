@@ -3,10 +3,30 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Keep the last eight DAC entries for text while a menu is visible. */
+/* The menus need eight colours. Some worlds use the whole upper palette,
+ * so relocate those pixels before drawing a banner or dimming the scene. */
 enum { INK = 248, NAVY, STEEL, BLUE, CYAN, ICE, GOLD, WHITE };
 static const u8 ui_pal[8][3] = {{1, 2, 7},    {3, 6, 14},   {9, 16, 27},  {9, 26, 42},
                                 {18, 56, 60}, {39, 49, 59}, {63, 52, 19}, {62, 63, 63}};
+
+static void reserve_overlay(sr_fb *fb) {
+    u8 used[256] = {0}, replacement[8] = {0};
+    for (size_t i = 0; i < sizeof fb->px; i++)
+        used[fb->px[i]] = 1;
+    int slot = 1;
+    for (int i = INK; i < 256; i++) {
+        if (!used[i]) continue;
+        /* Don't move scenery into the ship range used by the sprite filter. */
+        while (slot < INK && (used[slot] || (slot >= SR_PALBASE_CARS && slot < SR_PALBASE_DASH)))
+            slot++;
+        if (slot == INK) break;
+        memcpy(fb->pal[slot], fb->pal[i], 3);
+        replacement[i - INK] = (u8)slot++;
+    }
+    for (size_t i = 0; i < sizeof fb->px; i++)
+        if (fb->px[i] >= INK) fb->px[i] = replacement[fb->px[i] - INK];
+    sr_fb_set_pal(fb, INK, ui_pal, 8);
+}
 
 /* Five-pixel capitals. Bits within each row run from left to right. */
 static const u8 font[][7] = {
@@ -177,12 +197,11 @@ static void menu(sr_fb *fb, const sr_session *s) {
                                       "SETTINGS",    "HOW TO PLAY", "QUIT"};
     static const char *paused[] = {"RESUME",   "RESTART ROAD", "SAVE GAME", "LOAD GAME",
                                    "SETTINGS", "SELECT ROAD",  "MAIN MENU"};
-    static const char *settings[SR_SETTINGS_COUNT] = {"VOLUME",     "FILTER",   "INTEGER SCALE",
-                                                      "FULLSCREEN", "MUSIC",    "SOUND EFFECTS",
-                                                      "REWIND",     "CONTROLS", "BACK"};
+    static const char *settings[SR_SETTINGS_COUNT] = {
+        "VOLUME", "FILTER",        "RESOLUTION", "INTEGER SCALE", "FULLSCREEN",
+        "MUSIC",  "SOUND EFFECTS", "REWIND",     "CONTROLS",      "BACK"};
     static const char *bindings[] = {"LEFT", "RIGHT",  "THRUST",         "BRAKE",
                                      "JUMP", "REWIND", "RESET DEFAULTS", "BACK"};
-    static const char *filters[] = {"SHARP", "SMOOTH", "SCALE3X"};
     int n = sr_session_choices(s), y = row_y(s);
     int title = s->screen == SR_TITLE;
     int w = title ? 140 : 222, x = 160 - w / 2;
@@ -237,7 +256,12 @@ static void menu(sr_fb *fb, const sr_session *s) {
                 snprintf(buf, sizeof buf, "%u%%", (unsigned)p->volume);
                 right = p->muted ? "MUTED" : buf;
             }
-            if (i == SR_SET_FILTER) right = filters[p->filter];
+            if (i == SR_SET_FILTER) right = sr_filter_names[p->filter];
+            if (i == SR_SET_RESOLUTION) {
+                const int *size = sr_resolutions[p->resolution];
+                snprintf(buf, sizeof buf, "%d X %d", size[0], size[1]);
+                right = p->resolution ? buf : "AUTO";
+            }
             if (i == SR_SET_INTEGER) right = onoff(p->integer);
             if (i == SR_SET_FULLSCREEN) right = onoff(p->fullscreen);
             if (i == SR_SET_MUSIC) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
@@ -282,7 +306,9 @@ static void menu(sr_fb *fb, const sr_session *s) {
                p->keys[5] || p->buttons[5] ? "HOLD REWIND TO RETRY" : "HOLD BACKSPACE OR LB TO REWIND");
     if (s->screen == SR_PAUSE) banner(fb, 178, "PAUSED");
     if (s->screen == SR_SETTINGS && s->cursor == SR_SET_VOLUME)
-        banner(fb, 184, "LEFT / RIGHT ADJUST    M MUTE");
+        banner(fb, 189, "LEFT / RIGHT ADJUST    M MUTE");
+    if (s->screen == SR_SETTINGS && s->cursor == SR_SET_RESOLUTION)
+        banner(fb, 189, p->fullscreen ? "APPLIES IN WINDOWED MODE" : "LEFT / RIGHT CHANGE WINDOW SIZE");
     if (s->screen == SR_CONTROLS)
         banner(fb, 178, s->binding ? "ESC TO CANCEL" : "LEFT / RIGHT CHANGES DEVICE");
 }
@@ -308,12 +334,19 @@ static void help(sr_fb *fb, const sr_assets *a, const sr_session *s) {
 }
 
 void sr_ui_draw(sr_fb *fb, const sr_assets *a, const sr_session *s) {
+    sr_ui_draw_at(fb, a, s, SR_TICK_NS);
+}
+
+void sr_ui_draw_at(sr_fb *fb, const sr_assets *a, const sr_session *s, u32 elapsed) {
     const sr_game *g = &s->game;
     memset(fb->pal, 0, sizeof fb->pal);
     sr_fb_set_pal(fb, INK, ui_pal, 8);
     if (sr_session_in_game(s)) {
         sr_scene scene;
-        sr_game_scene(g, a, &scene);
+        if (s->screen == SR_DRIVE && !s->rewinding)
+            sr_game_scene_at(&s->previous, g, a, elapsed, &scene);
+        else
+            sr_game_scene(g, a, &scene);
         scene.show_backdrop = s->backdrop;
         scene.show_road = s->road_visible;
         scene.show_dash = s->dashboard;
@@ -324,7 +357,7 @@ void sr_ui_draw(sr_fb *fb, const sr_assets *a, const sr_session *s) {
             for (int i = 0; i < 256; i++)
                 for (int c = 0; c < 3; c++)
                     fb->pal[i][c] = fb->pal[i][c] * 2 / 5;
-        sr_fb_set_pal(fb, INK, ui_pal, 8);
+        reserve_overlay(fb);
     } else if (s->screen == SR_ROADS)
         road_select(fb, a, s);
     else if (s->screen == SR_HELP)

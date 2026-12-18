@@ -31,7 +31,7 @@ void sr_fb_clear(sr_fb *fb, u8 c);
 void sr_fb_set_pal(sr_fb *fb, int base, const u8 (*pal)[3], int n);
 void sr_fb_set_image_pal(sr_fb *fb, int base, const sr_image *img);
 void sr_fb_to_xrgb(const sr_fb *fb, u32 *out);
-void sr_scale3x(const sr_fb *fb, u32 *out); /* 960x600 XRGB */
+void sr_scale3x(const sr_fb *fb, u32 *out, int sprites_only); /* 960x600 XRGB */
 
 /* Blit a whole image, or a w*h window at (sx,sy) of it. transparent = -1 for none.
  * Non-transparent pixels get palbase added (func_4052 does this at load). */

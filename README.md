@@ -1,6 +1,7 @@
 # SkyRoads Remastered
 
-[![Build and test](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/build.yml/badge.svg)](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/build.yml)
+[![Build, test and release](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml/badge.svg)](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/derlocke-ng/skyroads-remastered)](https://github.com/derlocke-ng/skyroads-remastered/releases/latest)
 
 Fly all 30 roads of the 1993 DOS game in a native Linux or Windows window.
 The port reads your game files directly. It includes a road selector, three
@@ -10,16 +11,19 @@ Blaster effects and AdLib music.
 **Bring your own copy of SkyRoads.** The source and builds contain no original
 game files. You can play without DOSBox, the DOS executable or an extraction step.
 
-## Play
+## Download and play
 
-1. Open a successful [build](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/build.yml)
-   and download the artifact for your platform, or build from source below.
-2. Extract the download. On Linux, also unpack `SkyRoads-Linux-x64.tar.gz`
-   and run `./skyroads`. On Windows, run `skyroads.exe`.
-3. Drop the **extracted DOS game folder** or its **ROADS.LZS** file onto the
+| Platform | Download | Start |
+| --- | --- | --- |
+| Windows x64 | [Windows ZIP](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip) | Extract the ZIP and open `skyroads.exe`. |
+| Linux x86-64 | [AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-x86_64.AppImage) | Run `chmod +x SkyRoads-x86_64.AppImage`, then open it. |
+
+[Release notes](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt)
+
+1. Drop the **extracted DOS game folder** or its **ROADS.LZS** file onto the
    window. You can also press Enter to browse. Keep the rest of the game files
    together. Press Ctrl+O on the title screen to choose a different folder.
-4. Choose **Select Road**, pick any of the 30 roads with the arrows and press Enter.
+2. Choose **Select Road**, pick any of the 30 roads with the arrows and press Enter.
    Accelerate with Up and jump gaps with Space. Fly through the last tunnel
    to finish. Choose **Watch Demo** to see a complete run.
 
@@ -38,7 +42,7 @@ game files. You can play without DOSBox, the DOS executable or an extraction ste
 | Open settings | F1 | Pause menu |
 | Mute / unmute | M | Volume in Settings, then A |
 | Adjust volume | − / + or drag the slider in Settings | Left / Right on Volume |
-| Cycle Sharp, Smooth and Scale3x | F4 | Settings |
+| Cycle graphics filters | F4 | Settings |
 | Integer scaling / fullscreen | I / F11 | Settings |
 | Screenshot | F12 | |
 
@@ -51,11 +55,24 @@ and gamepad. Select an action and press its new key or button. Esc cancels.
 Changing a keyboard binding replaces the default WASD shortcuts. Menu controls,
 Esc, Start and the analog stick remain available.
 
+## Display
+
+Press **F1** and choose **Resolution** to set the window size from 640×480
+through 3840×2160. Auto starts at 960×720. You can also resize the window
+freely. The game keeps its original 4:3 proportions on wide displays.
+
+Press **F4** to switch between **Sharp**, **Smooth**, **Scale3x** and
+**Sprites 3x**. Scale3x rounds pixel edges across the scene. Sprites 3x
+smooths the ship and explosions while preserving the original pixels in
+the road, dashboard and sky. The source artwork is still 320×200.
+
 ## Saves and progress
 
 Pause and choose one of the three slots. F5 overwrites the last selected slot
 immediately. A load or restart clears rewind history. Clearing a road records
-progress automatically. The selector shows up to seven completion marks per road.
+progress automatically. Finish each of the **30 different roads once**, in
+any order, to see **The End**. Replays use the same layout, gravity, fuel and
+oxygen. Each repeat win adds a mark beside that road, up to seven on screen.
 
 The port reads completion counts from a valid `SKYROADS.CFG` when you have no
 local profile. It leaves the DOS files untouched. Settings and saves live in

@@ -4,7 +4,8 @@ The [player guide](../README.md) covers installation and controls. The engine
 is C11 with an SDL3 front end. All project sources outside `main.c` are
 independent of SDL. The simulation uses the DOS integer widths and a fixed
 36 Hz step. Rendering starts with a 320×200 indexed framebuffer, displayed
-at 4:3. Scaling and filters act on the output.
+at 4:3. Live play interpolates ship and camera positions between consecutive
+ticks. Rewind, pause, loading and frame-indexed captures use exact tick states.
 
 ## Build
 
@@ -37,6 +38,7 @@ native/build/skyroads skyroads-dos/ --roads
 native/build/skyroads skyroads-dos/ --level 5 --at 20.375
 native/build/skyroads skyroads-dos/ --level 5 --play
 native/build/skyroads skyroads-dos/ --demo --frames 440 --shot screenshot.bmp
+native/build/skyroads skyroads-dos/ --demo --filter sprites --scale 4
 native/build/skyroads skyroads-dos/ --image INTRO.LZS:2
 native/build/skyroads skyroads-dos/ --image LOGO.PCX
 native/build/dumplevel skyroads-dos/ 0 /tmp/frame.ppm --demo 439
@@ -51,9 +53,25 @@ native/build/dumplevel skyroads-dos/ --map 7 /tmp/map.ppm
 - `--frames N` renders the initial frame, then one frame per tick. The last
   frame is tick N−1. `--shot` alone captures the initial frame. BMP output
   contains the indexed image converted to RGB before display scaling, or
-  the 960×600 Scale3x result. Smooth filtering runs on the display texture.
+  the 960×600 Scale3x or Sprites 3x result. Smooth filtering runs on the display texture.
+- `--scale N` overrides the saved window size at launch. Resolution presets
+  set the window dimensions. Fullscreen follows the desktop.
 - `--saves DIR` isolates a test profile. `--no-audio` skips the audio device.
   For unattended work set `SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy`.
+
+## Releases
+
+[Build, test and release](../.github/workflows/release.yml) builds on Linux
+and Windows. Both jobs run CTest and launch their final package with dummy
+SDL devices. Only the publish job on `main` can write releases. A new
+[`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
+AppImage and ZIP with `SHA256SUMS.txt`. A suffix such as `-rc.1` selects
+a prerelease. Existing tags are left alone.
+
+To package the default Linux build locally, install squashfs-tools, run
+`cmake --install native/build --prefix package`, then run
+`tools/build-appimage.sh`. The script verifies the runtime's SHA-256
+before packaging. Set `APPIMAGE_RUNTIME` to a local copy for offline use.
 
 ## Verification
 

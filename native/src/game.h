@@ -44,5 +44,6 @@ void sr_game_start(sr_game *g, const sr_level *lv, int level, int mode);
 void sr_game_tick(sr_game *g, const sr_level *lv, const sr_assets *a, unsigned in);
 /* Fill the scene description used by sr_render_scene. */
 void sr_game_scene(const sr_game *g, const sr_assets *a, sr_scene *s);
+void sr_game_scene_at(const sr_game *prev, const sr_game *g, const sr_assets *a, u32 elapsed, sr_scene *s);
 
 #endif

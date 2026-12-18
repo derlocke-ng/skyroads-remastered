@@ -6,6 +6,13 @@
 
 /* Retain the original profile layout, including saves made before volume control. */
 _Static_assert(offsetof(sr_profile, slot) == 64, "save slot layout changed");
+_Static_assert(offsetof(sr_profile, keys) == 38, "key binding layout changed");
+
+const char *const sr_filter_names[SR_FILTERS] = {"SHARP", "SMOOTH", "SCALE3X", "SPRITES 3X"};
+const int sr_resolutions[SR_RESOLUTIONS][2] = {{0, 0},      {640, 480},   {960, 720},   {1280, 720},
+                                               {1280, 960}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+
+enum { PROFILE_V1 = 0x53520001, PROFILE_VOLUME, PROFILE_RESOLUTION };
 
 static u32 hash_bytes(const void *p, size_t n) {
     const u8 *bytes = p;
@@ -21,7 +28,7 @@ static u32 road_hash(const sr_assets *a) {
 
 void sr_session_pack(const sr_session *s, const sr_assets *a, sr_savefile *out) {
     memset(out, 0, sizeof *out);
-    out->version = 0x53520002;
+    out->version = PROFILE_RESOLUTION;
     out->roads = road_hash(a);
     out->profile = s->profile;
     out->checksum = hash_bytes(out, offsetof(sr_savefile, checksum));
@@ -32,15 +39,16 @@ int sr_session_unpack(sr_session *s, const sr_assets *a, const void *data, size_
     sr_savefile file;
     memcpy(&file, data, size);
     const sr_profile *p = &file.profile;
-    if ((file.version != 0x53520001 && file.version != 0x53520002) || file.roads != road_hash(a) ||
+    if (file.version < PROFILE_V1 || file.version > PROFILE_RESOLUTION || file.roads != road_hash(a) ||
         file.checksum != hash_bytes(data, offsetof(sr_savefile, checksum)) || p->last_slot >= SR_SLOTS ||
         p->filter >= SR_FILTERS)
         return 0;
-    if (file.version == 0x53520001) {
+    if (file.version < PROFILE_VOLUME) {
         file.profile.volume = SR_DEFAULT_VOLUME;
         file.profile.muted = 0;
     }
-    if (p->volume > 100 || p->muted > 1) return 0;
+    if (file.version < PROFILE_RESOLUTION) file.profile.resolution = 0;
+    if (p->volume > 100 || p->muted > 1 || p->resolution >= SR_RESOLUTIONS) return 0;
     for (int i = 0; i < SR_SLOTS; i++) {
         const sr_game *g = &p->slot[i];
         if (!g->mode) continue;
@@ -115,6 +123,7 @@ static void mute(sr_session *s) {
 }
 
 static void enter(sr_session *s, enum sr_screen screen, int cursor) {
+    s->previous = s->game;
     s->screen = screen;
     s->cursor = cursor;
     s->binding = s->rewinding = s->toast_ticks = 0;
@@ -191,6 +200,9 @@ static void toggle(sr_session *s, int item, int delta) {
     switch (item) {
     case SR_SET_VOLUME: sr_session_volume(s, (p->muted ? 0 : p->volume) + delta * SR_VOLUME_STEP); return;
     case SR_SET_FILTER: p->filter = (u8)((p->filter + SR_FILTERS + delta) % SR_FILTERS); break;
+    case SR_SET_RESOLUTION:
+        p->resolution = (u8)((p->resolution + SR_RESOLUTIONS + delta) % SR_RESOLUTIONS);
+        break;
     case SR_SET_INTEGER: p->integer ^= 1; break;
     case SR_SET_FULLSCREEN: p->fullscreen ^= 1; break;
     case SR_SET_MUSIC:
@@ -402,6 +414,7 @@ unsigned sr_session_tick(sr_session *s, const sr_assets *a, unsigned input, int 
         s->head = (s->head + 1) % SR_HISTORY;
         if (s->count < SR_HISTORY) s->count++;
     }
+    s->previous = *g;
     sr_game_tick(g, &a->level[g->level], a, input);
     if (g->over) {
         if (g->mode == SR_MODE_DEMO)

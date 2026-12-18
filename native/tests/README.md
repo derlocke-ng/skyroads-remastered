@@ -3,8 +3,11 @@
 Run `ctest --test-dir native/build --output-on-failure` after building.
 `session_test.c` uses generated roads by default. It checks menu navigation,
 all three slots, cancellation, invalid files, exact replay after restore,
-rewind wraparound, progress import and recovery after a crash. CTest also
-opens the data picker with dummy SDL devices.
+rewind wraparound, progress import, the final distinct clear and repeat wins.
+Display tests cover sprite clipping, interpolated jumps and selective Scale3x.
+CTest also checks the version and opens the data picker with dummy SDL devices.
+With DOS data installed the suite checks that overlays leave the background
+colours intact on all 30 roads.
 
 Set `SKYROADS_DATA_DIR` at configure time for the optional integration tests.
 Run `native/tests/run_traces.sh [build-dir] [game-dir]` for the developer

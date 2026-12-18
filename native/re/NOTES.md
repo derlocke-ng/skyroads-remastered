@@ -131,7 +131,9 @@ position, velocity, resource counters, assist and finish state.
   world. 0277 loads WORLD0 for the demo.
 - 0C98 chooses explosion frames 0–13 or one of seven columns × three
   pitches × three exhaust states. 325B draws 29 columns of 24 pixels
-  from each 720-byte frame. 0C26 samples the height below each engine.
+  from each 720-byte frame. 32C1–336A clip the sprite to rows 0–137
+  and the dashboard outline at DS:047A. The port clips at row 138 and
+  draws the original cockpit over the sprite. 0C26 samples the height below each engine.
   33FD darkens floor colours by 45 and turns 61 into 64. The port derives
   the shadow silhouette from CARS instead of embedding the EXE masks.
 - 0F8C lights individual gauge segments with DAC 94 and 95. 12F8 updates
@@ -168,8 +170,11 @@ All roads are selectable immediately. 529B clamps the selector to index 29,
 52E7–5321 move it by one or fifteen entries and Enter at 5337 accepts it
 without consulting the completion counters. 02CF loads that index plus one.
 5251 reads one counter per road from DS:451C and displays up to seven
-markers. 030E–0362 checks whether this is the last uncompleted road.
-039C increments the counter on success. 5737 and 578C read and write 66
+markers. 030E–0362 checks for 29 nonzero counts and zero on the selected
+road. On success 2C76–2CAC uses that flag to show "The End" in place of
+"Road completed". 039C increments the counter. There is no third-clear
+event. 02CF–02DC and 5614 load the same level record for every replay.
+5737 and 578C read and write 66
 bytes at DS:4516. Word 0 is the checksum from 56DF, the 16-bit sum of
 `word[i] XOR i` for i from 1 through 32. Words 1–2 hold settings and
 3–32 hold completion counts. The remaster imports valid counts once

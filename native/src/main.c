@@ -14,7 +14,7 @@ typedef struct {
     const char *dir, *shot, *image, *saves;
     int level, mode, scale, frames, list, rec, filter;
     double row;
-    bool muted, roads;
+    bool muted, roads, scale_set;
 } options;
 
 static void usage(void) {
@@ -28,7 +28,8 @@ static void usage(void) {
          "  --list           list roads and quit\n"
          "  --image FILE[:N] inspect an image record or LOGO.PCX\n"
          "  --scale N        window scale (default 3)\n"
-         "  --filter NAME    sharp, smooth or scale3x\n"
+         "  --filter NAME    sharp, smooth, scale3x or sprites\n"
+         "  --version        show the release version\n"
          "  --no-audio       do not open the sound device\n"
          "  --saves DIR      use this directory for settings and saves\n"
          "  --frames N       show N frames at one frame per tick, then quit\n"
@@ -41,6 +42,9 @@ static int parse_args(int argc, char **argv, options *o) {
         char *arg = argv[i];
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
             usage();
+            return 0;
+        } else if (!strcmp(arg, "--version")) {
+            puts("SkyRoads Remastered v" SR_VERSION);
             return 0;
         } else if (!strcmp(arg, "--play"))
             o->mode = SR_MODE_PLAY;
@@ -62,9 +66,10 @@ static int parse_args(int argc, char **argv, options *o) {
             o->row = atof(argv[++i]);
         else if (!strcmp(arg, "--frames"))
             o->frames = atoi(argv[++i]);
-        else if (!strcmp(arg, "--scale"))
+        else if (!strcmp(arg, "--scale")) {
             o->scale = atoi(argv[++i]);
-        else if (!strcmp(arg, "--saves"))
+            o->scale_set = true;
+        } else if (!strcmp(arg, "--saves"))
             o->saves = argv[++i];
         else if (!strcmp(arg, "--shot"))
             o->shot = argv[++i];
@@ -76,6 +81,8 @@ static int parse_args(int argc, char **argv, options *o) {
                 o->filter = SR_SMOOTH;
             else if (!SDL_strcasecmp(name, "scale3x"))
                 o->filter = SR_SCALE3X;
+            else if (!SDL_strcasecmp(name, "sprites"))
+                o->filter = SR_SPRITES;
             else
                 return -1;
         } else if (!strcmp(arg, "--image")) {
@@ -103,13 +110,20 @@ typedef struct {
     SDL_Texture *tex;
     sr_fb fb;
     u32 *rgb;
-    int factor, filter, integer, fullscreen;
+    int factor, filter, integer, fullscreen, resolution, scale;
 } video;
 
-static int video_apply(video *v, const sr_profile *p) {
+static int video_apply(video *v, const sr_session *s) {
+    const sr_profile *p = &s->profile;
     if (p->fullscreen != v->fullscreen) {
         SDL_SetWindowFullscreen(v->win, p->fullscreen != 0);
         v->fullscreen = p->fullscreen;
+    }
+    if (!v->fullscreen && v->resolution != p->resolution) {
+        const int *size = sr_resolutions[p->resolution];
+        if (SDL_GetWindowFlags(v->win) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(v->win);
+        SDL_SetWindowSize(v->win, size[0] ? size[0] : 320 * v->scale, size[1] ? size[1] : 240 * v->scale);
+        v->resolution = p->resolution;
     }
     if (p->integer != v->integer) {
         SDL_SetRenderLogicalPresentation(v->ren, 320, 240,
@@ -117,24 +131,30 @@ static int video_apply(video *v, const sr_profile *p) {
                                                     : SDL_LOGICAL_PRESENTATION_LETTERBOX);
         v->integer = p->integer;
     }
-    if (p->filter != v->filter) {
+    int filter = p->filter == SR_SPRITES && !sr_session_in_game(s) ? SR_SHARP : p->filter;
+    if (filter != v->filter) {
         if (v->tex) SDL_DestroyTexture(v->tex);
-        v->factor = p->filter == SR_SCALE3X ? 3 : 1;
+        v->factor = filter == SR_SCALE3X || filter == SR_SPRITES ? 3 : 1;
         v->tex = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
                                    320 * v->factor, 200 * v->factor);
         if (!v->tex) return 0;
-        SDL_SetTextureScaleMode(v->tex,
-                                p->filter == SR_SMOOTH ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
-        v->filter = p->filter;
+        SDL_ScaleMode sampling = filter == SR_SMOOTH ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+        /* Preserve pixel centres while reducing shimmer at fractional display scales. */
+        if (v->factor == 3) sampling = SDL_SCALEMODE_PIXELART;
+#endif
+        SDL_SetTextureScaleMode(v->tex, sampling);
+        v->filter = filter;
     }
     return 1;
 }
 
 static int video_init(video *v, int scale) {
     v->integer = v->filter = -1;
+    v->scale = scale;
     if (!SDL_Init(SDL_INIT_VIDEO) ||
-        !SDL_CreateWindowAndRenderer("SkyRoads Remastered", 320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE,
-                                     &v->win, &v->ren))
+        !SDL_CreateWindowAndRenderer("SkyRoads Remastered", 320 * scale, 240 * scale,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &v->win, &v->ren))
         return 0;
     SDL_SetWindowMinimumSize(v->win, 320, 240);
     SDL_SetRenderVSync(v->ren, 1);
@@ -144,7 +164,7 @@ static int video_init(video *v, int scale) {
 
 static void video_present(video *v) {
     if (v->factor == 3)
-        sr_scale3x(&v->fb, v->rgb);
+        sr_scale3x(&v->fb, v->rgb, v->filter == SR_SPRITES);
     else
         sr_fb_to_xrgb(&v->fb, v->rgb);
     SDL_UpdateTexture(v->tex, NULL, v->rgb, 320 * v->factor * (int)sizeof(u32));
@@ -419,10 +439,7 @@ static void action(app *run, enum sr_action key) {
     if (run->browsing || s->binding) return;
     if (key == SR_OK && s->screen != SR_DRIVE) run->block_jump = true;
     sr_session_action(s, &run->assets, key);
-    if (key == SR_FILTER && s->screen == SR_DRIVE) {
-        static const char *names[] = {"SHARP", "SMOOTH", "SCALE3X"};
-        sr_session_message(s, names[s->profile.filter]);
-    }
+    if (key == SR_FILTER && s->screen == SR_DRIVE) sr_session_message(s, sr_filter_names[s->profile.filter]);
 }
 
 static const int default_inputs[2][SR_BINDINGS] = {
@@ -675,6 +692,7 @@ static int play(app *run, const options *o) {
     sr_session *s = &run->session;
     sr_assets *a = &run->assets;
     if (o->filter >= 0) s->profile.filter = (u8)o->filter;
+    if (o->scale_set) run->v.resolution = s->profile.resolution;
     if (o->image && !show_image(&run->v, a, o->image, o->rec)) return 1;
     if (o->roads)
         s->screen = SR_ROADS;
@@ -698,7 +716,7 @@ static int play(app *run, const options *o) {
             acc -= SR_TICK_NS;
             if (a->nlevels && !o->image) tick(run);
         }
-        if (!video_apply(&run->v, &s->profile)) {
+        if (!video_apply(&run->v, s)) {
             sr_warn("Video: %s", SDL_GetError());
             return 1;
         }
@@ -717,7 +735,7 @@ static int play(app *run, const options *o) {
                 }
                 previous = s->screen;
                 if (s->screen == SR_CONTROLS) binding_names(s);
-                sr_ui_draw(&run->v.fb, a, s);
+                sr_ui_draw_at(&run->v.fb, a, s, o->frames < 0 ? (u32)acc : SR_TICK_NS);
             }
         }
         video_present(&run->v);

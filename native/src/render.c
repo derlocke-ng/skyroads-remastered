@@ -38,9 +38,13 @@ void sr_fb_to_xrgb(const sr_fb *fb, u32 *out) {
         out[i] = lut[fb->px[i]];
 }
 
-/* Scale3x on the original indices, with edge replication. The source framebuffer
- * is never changed, so the exact same frame is available to the regression tools. */
-void sr_scale3x(const sr_fb *fb, u32 *out) {
+static int car_pixel(u8 index) {
+    return index > SR_PALBASE_CARS && index < SR_PALBASE_DASH;
+}
+
+/* Preserve the centre of every pixel. In sprite mode only round contours
+ * belonging to the ship and explosions. Leave the VGA dithering alone. */
+void sr_scale3x(const sr_fb *fb, u32 *out, int sprites_only) {
     u32 lut[256];
     palette_lut(fb, lut);
     const int stride = SR_SCREEN_W * 3;
@@ -56,6 +60,13 @@ void sr_scale3x(const sr_fb *fb, u32 *out) {
             for (int j = 0; j < 3; j++)
                 p[j * stride] = p[j * stride + 1] = p[j * stride + 2] = lut[e];
             if (b == h || d == f) continue;
+            if (sprites_only && !car_pixel(e)) {
+                if (car_pixel(b) && b == d) p[0] = lut[b];
+                if (car_pixel(b) && b == f) p[2] = lut[b];
+                if (car_pixel(h) && h == d) p[2 * stride] = lut[h];
+                if (car_pixel(h) && h == f) p[2 * stride + 2] = lut[h];
+                continue;
+            }
             if (d == b) p[0] = lut[d];
             if ((d == b && e != c) || (b == f && e != a)) p[1] = lut[b];
             if (b == f) p[2] = lut[f];
@@ -121,7 +132,9 @@ void sr_fb_blit_car(sr_fb *fb, const sr_image *cars, int frame, int x, int y) {
         for (int r = 0; r < SR_CAR_FRAME_H; r++) {
             u8 v = src[c * SR_CAR_FRAME_H + r];
             int dx = x + c, dy = y + r;
-            if (!v || dx < 0 || dx >= SR_SCREEN_W || dy < 0 || dy >= SR_SCREEN_H) continue;
+            /* The DOS sprite mask at 32C1 ends at scanline 137. The black
+             * gaps in the gauge artwork below it must never reveal the ship. */
+            if (!v || dx < 0 || dx >= SR_SCREEN_W || dy < 0 || dy >= SR_WORLD_H) continue;
             fb->px[dy * SR_SCREEN_W + dx] = (u8)(SR_PALBASE_CARS + v);
         }
 }
@@ -277,7 +290,10 @@ static void draw_shadow(sr_fb *fb, const sr_scene *s, const sr_image *cars) {
     if (s->shadow < 0 || s->shadow >= 25 || s->ship_frame < 0 || s->ship_frame >= SR_CAR_FRAMES || !cars ||
         !cars->pix || cars->w * cars->h < SR_CAR_FRAMES * SR_CAR_FRAME_W * SR_CAR_FRAME_H)
         return;
-    const u8 *src = cars->pix + s->ship_frame * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
+    /* A stable footprint, independent of exhaust flicker and nose pitch. */
+    if (s->ship_frame < 14) return;
+    int hull = 14 + (s->ship_frame - 14) / 9 * 9;
+    const u8 *src = cars->pix + hull * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
     int scale = 5 - s->shadow / 5;
     for (int i = 0; i < SR_CAR_DRAW_W; i++) {
         int x = s->ship_x + 14 + (i - 14) * scale / 5;

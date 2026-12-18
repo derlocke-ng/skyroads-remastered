@@ -45,10 +45,14 @@ enum sr_action {
     SR_LOUDER,
     SR_FOCUS_LOST
 };
-enum { SR_SHARP, SR_SMOOTH, SR_SCALE3X, SR_FILTERS };
+enum { SR_SHARP, SR_SMOOTH, SR_SCALE3X, SR_SPRITES, SR_FILTERS };
+enum { SR_RESOLUTIONS = 8 };
+extern const int sr_resolutions[SR_RESOLUTIONS][2];
+extern const char *const sr_filter_names[SR_FILTERS];
 enum sr_setting {
     SR_SET_VOLUME,
     SR_SET_FILTER,
+    SR_SET_RESOLUTION,
     SR_SET_INTEGER,
     SR_SET_FULLSCREEN,
     SR_SET_MUSIC,
@@ -61,7 +65,7 @@ enum sr_setting {
 
 typedef struct {
     u8 filter, integer, fullscreen, music, effects, rewind;
-    u8 completed[30], last_slot;
+    u8 completed[30], last_slot, resolution;     /* resolution occupies the padding byte in v1/v2 */
     u16 keys[SR_BINDINGS], buttons[SR_BINDINGS]; /* platform ID + 1, zero uses the defaults */
     u8 volume, muted;                            /* occupy the two alignment bytes before slot in v1 */
     sr_game slot[SR_SLOTS];                      /* mode 0 means empty */
@@ -76,7 +80,7 @@ typedef struct {
 } sr_savefile;
 
 typedef struct {
-    sr_game game, history[SR_HISTORY];
+    sr_game game, previous, history[SR_HISTORY];
     int head, count, rewinding;
     sr_profile profile;
     enum sr_screen screen, parent;

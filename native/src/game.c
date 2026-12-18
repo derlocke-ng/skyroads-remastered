@@ -100,9 +100,27 @@ void sr_game_scene(const sr_game *g, const sr_assets *a, sr_scene *s) {
         s->ship_frame = 14 + (col * 3 + pitch) * 3 + fl;
         int left = surface(sr_sim_tile(lv, sh->z, (u16)(sh->x - 0x380)), inside);
         int right = surface(sr_sim_tile(lv, sh->z, (u16)(sh->x + 0x380)), inside);
-        s->shadow = (u16)(sh->y - (left > right ? left : right)) / 0x80;
+        int floor = left > right ? left : right;
+        if (floor && sh->y >= floor) s->shadow = (sh->y - floor) / 0x80;
     }
     int ypx = (int)(sh->y - (sh->sticky ? 0x80 : 0)) / 0x80;
     s->ship_x = (int)(sh->x / 0x80) + xadj[col] - 0x6E;
     s->ship_y = 0x9D - ypx;
+}
+
+/* Blend positions only between consecutive live ticks. Keep the simulation,
+ * save files and deterministic captures on their exact 36 Hz samples. */
+void sr_game_scene_at(const sr_game *prev, const sr_game *g, const sr_assets *a, u32 elapsed, sr_scene *s) {
+    if (elapsed >= SR_TICK_NS || g->mode == SR_MODE_FLY || g->tick != prev->tick + 1 ||
+        g->level != prev->level || g->mode != prev->mode || g->over || !!g->ship.dead != !!prev->ship.dead) {
+        sr_game_scene(g, a, s);
+        return;
+    }
+    double t = (double)elapsed / SR_TICK_NS;
+    sr_game frame = *g;
+    const sr_ship *p = &prev->ship, *q = &g->ship;
+    frame.ship.x = (u16)(p->x + (q->x - p->x) * t + 0.5);
+    frame.ship.y = (u16)(p->y + (q->y - p->y) * t + 0.5);
+    frame.ship.z = (i32)(p->z + (q->z - p->z) * t + 0.5);
+    sr_game_scene(&frame, a, s);
 }
