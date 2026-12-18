@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 718 148" role="img" aria-label="SkyRoads">
+  <defs>
+    <linearGradient id="chrome" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".18" stop-color="#e0fbff"/>
+      <stop offset=".46" stop-color="#7edfff"/>
+      <stop offset=".51" stop-color="#479afd"/>
+      <stop offset=".52" stop-color="#ffffcb"/>
+      <stop offset=".65" stop-color="#ffce55"/>
+      <stop offset=".85" stop-color="#ff7341"/>
+      <stop offset="1" stop-color="#fa426c"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".55" stop-color="#c1fbff"/>
+      <stop offset=".56" stop-color="#fff2a1"/>
+      <stop offset="1" stop-color="#ff8497"/>
+    </linearGradient>
+    <path id="s" d="M15 0H76V20H25V39H62L76 53V86L62 100H0V80H51V60H14L0 46V15Z"/>
+    <g id="type" fill-rule="evenodd">
+      <use href="#s"/>
+      <path transform="translate(83)" d="M0 0H25V39H31L48 0H75L50 49L76 100H48L31 60H25V100H0Z"/>
+      <path transform="translate(163)" d="M0 0H27L40 37L54 0H80L52 62V100H27V62Z"/>
+      <path transform="translate(247)" d="M0 0H63L77 14V49L63 63L80 100H53L37 65H25V100H0ZM25 20V45H52V20Z"/>
+      <path transform="translate(333)" d="M15 0H64L79 15V85L64 100H15L0 85V15ZM25 21V79H54V21Z"/>
+      <path transform="translate(417)" d="M0 100L23 0H60L83 100H57L54 80H29L25 100ZM33 60H50L42 20Z"/>
+      <path transform="translate(505)" d="M0 0H59L79 20V80L59 100H0ZM25 21V79H48L54 73V27L48 21Z"/>
+      <use href="#s" x="591"/>
+    </g>
+  </defs>
+  <g transform="translate(34 12) skewX(-11)" stroke-linejoin="round">
+    <use href="#type" y="13" fill="#260459" stroke="#080f2b" stroke-width="15"/>
+    <use href="#type" y="10" fill="#a82693" stroke="#a82693" stroke-width="5"/>
+    <use href="#type" y="6" fill="#542776" stroke="#542776" stroke-width="5"/>
+    <use href="#type" stroke="#081039" stroke-width="12"/>
+    <use href="#type" stroke="url(#edge)" stroke-width="3.5" fill="url(#chrome)"/>
+  </g>
+</svg>

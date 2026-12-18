@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="510" height="340" viewBox="0 0 510 340">
+  <defs>
+    <path id="glint" fill="#b9eaff" d="M-1-6H1V-1H6V1H1V6H-1V1H-6V-1H-1Z"/>
+    <path id="dust" stroke-linecap="square" d="M4 29h.1M9 112h.1M57 30h.1M79 72h.1M113 130h.1M37 99h.1M142 19h.1M184 77h.1M166 107h.1M231 144h.1M211 23h.1M256 68h.1M245 125h.1M327 23h.1M296 49h.1M389 61h.1M356 107h.1M491 74h.1M430 9h.1M455 129h.1M350 47h.1M408 89h.1M116 88h.1M143 60h.1"/>
+  </defs>
+  <g stroke="white" opacity=".8"><use href="#dust"/><use href="#dust" transform="translate(510 164) scale(-1 1)"/></g>
+  <g stroke="#a49cff" stroke-width="1.6" opacity=".55"><use href="#dust" transform="translate(510 161) scale(-1 -1)"/><use href="#dust" transform="translate(8 330) scale(1 -1)"/></g>
+  <path fill="#fff5c3" d="M100 14h2v2h-2zM398 160h3v3h-3zM31 200h3v3h-3zM493 285h2v2h-2zM167 266h2v2h-2zM258 9h2v2h-2z"/>
+  <use href="#glint" x="217" y="188" opacity=".88"/>
+  <use href="#glint" transform="translate(445 60) scale(.6)"/>
+  <use href="#glint" transform="translate(22 291) scale(.48)"/>
+</svg>

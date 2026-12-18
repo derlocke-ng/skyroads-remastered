@@ -8,6 +8,8 @@ The port reads your game files directly. It includes a road selector, three
 save slots, 12 seconds of rewind, gamepad support, graphics filters, Sound
 Blaster effects and AdLib music.
 
+[Website and setup guide](https://derlocke-ng.github.io/skyroads-remastered/#play) · [Gameplay gallery](https://derlocke-ng.github.io/skyroads-remastered/#gallery) · [Making of](https://derlocke-ng.github.io/skyroads-remastered/#story)
+
 **Bring your own copy of SkyRoads.** The source and builds contain no original
 game files. You can play directly from your DOS game ZIP without DOSBox.
 
@@ -72,6 +74,10 @@ Changing a keyboard binding replaces the default WASD shortcuts. Menu controls,
 Esc, Start and the analog stick remain available.
 
 ## Display
+
+| Red Heat · Road 1 | Blue Planet · Road 2 |
+| :---: | :---: |
+| ![The opening stretch of Red Heat](docs/screenshots/red-heat.png) | ![A purple road forks above a blue planet](docs/screenshots/blue-planet.png) |
 
 Press **F1** and choose **Resolution** to set the window size from 640×480
 through 3840×2160. Auto starts at 960×720. You can also resize the window

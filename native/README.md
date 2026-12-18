@@ -116,8 +116,15 @@ end states, check 61 decoder outputs against the Python extractor, and render
 all roads and maps to the build directory.
 
 For an independent comparison with the DOS machine code, see the
-[reference tests](tools/groundtruth/README.md). Local files, screenshots,
+[reference tests](tools/groundtruth/README.md). Local test data, regression screenshots,
 unpacked executables and disassembly stay out of version control.
+
+## Website
+
+GitHub Pages serves the static [website](../docs/index.html) from `main` under
+`docs/`. Open the HTML directly for a local preview. The gallery uses six
+selected gameplay captures at 4:3. The download links follow the latest
+release. Update the displayed version when publishing a new stable build.
 
 ## Source map
 
