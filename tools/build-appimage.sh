@@ -20,7 +20,7 @@ printf '%s  %s\n' 617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a
 app=$work/AppDir
 mkdir "$app"
 install -m755 "$dist/SkyRoads-Linux-x86_64" "$app/skyroads"
-install -m644 "$package"/{README.md,LICENSE-SDL3.txt,LICENSE-Nuked-OPL3.txt} native/skyroads.svg "$app/"
+install -m644 "$package"/{README.md,LICENSE-SDL3.txt,LICENSE-miniz.txt,LICENSE-Nuked-OPL3.txt} native/skyroads.svg "$app/"
 ln -s skyroads "$app/AppRun"
 ln -s skyroads.svg "$app/.DirIcon"
 cat > "$app/skyroads.desktop" <<'DESKTOP'

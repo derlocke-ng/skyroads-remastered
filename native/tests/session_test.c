@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "touch.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -21,6 +22,44 @@ static sr_fb fb;
 static void press(enum sr_action key) {
     sr_session_action(&session, &assets, key);
     sr_ui_draw(&fb, &assets, &session);
+}
+
+static void test_touch(void) {
+    sr_touch pad = {0};
+    sr_session_init(&session);
+    session.touch = 1;
+    sr_ui_setup(&fb, NULL, 1);
+    sr_touch_layout(&pad, 1920, 1080, &session, 0);
+    CHECK(pad.count == 0);
+    sr_touch_layout(&pad, 1920, 1080, &session, 1);
+    CHECK(sr_touch_press(&pad, 1, pad.w - 30, 25) == SR_TOUCH_ZIP);
+    press(SR_OPTIONS);
+    CHECK(sr_session_choices(&session) == 7 && sr_setting_at(&session, 2) == SR_SET_MUSIC);
+    press(SR_UP);
+    press(SR_UP);
+    press(SR_OK);
+    CHECK(session.screen == SR_CONTROLS);
+    press(SR_BACK);
+    CHECK(session.screen == SR_SETTINGS && sr_setting_at(&session, session.cursor) == SR_SET_CONTROLS);
+    press(SR_BACK);
+    press(SR_OK);
+    press(SR_OK);
+    CHECK(session.screen == SR_DRIVE);
+    sr_touch_layout(&pad, 1920, 1080, &session, 1);
+    sr_touch_press(&pad, 0, 25, 144);
+    sr_touch_press(&pad, 2, pad.w - 50, 180);
+    sr_touch_release(&pad, 2);
+    CHECK(sr_touch_tick(&pad) == (SR_IN_LEFT | SR_IN_UP | SR_IN_JUMP));
+    CHECK(sr_touch_tick(&pad) == (SR_IN_LEFT | SR_IN_UP));
+    sr_touch_press(&pad, 0, 84, 210);
+    CHECK(sr_touch_tick(&pad) == (SR_IN_RIGHT | SR_IN_DOWN));
+    sr_touch_release(&pad, 0);
+    CHECK(!sr_touch_tick(&pad));
+    CHECK(sr_touch_press(&pad, 1, pad.w - 30, 130) == SR_TOUCH_REWIND);
+    CHECK(sr_touch_press(&pad, 2, pad.w - 30, 25) == SR_TOUCH_BACK);
+    press(SR_FOCUS_LOST);
+    sr_touch_layout(&pad, 1280, 960, &session, 1);
+    CHECK(!sr_touch_tick(&pad) && session.screen == SR_PAUSE);
 }
 
 static void test_menu(void) {
@@ -322,6 +361,7 @@ int main(int argc, char **argv) {
                 lv->tile[j][3] = 1;
         }
     }
+    test_touch();
     test_menu();
     test_display();
     test_saves();

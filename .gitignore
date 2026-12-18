@@ -1,5 +1,6 @@
 # ── Copyrighted game data: never commit. Users supply their own copy. ──
 skyroads-dos/
+*.[zZ][iI][pP]
 extracted/
 legacy-web/public/assets/
 skyroads-maps.pdf
@@ -15,6 +16,10 @@ data-path.txt
 data-path.txt.tmp
 /out/
 /package/
+*.apk
+*.idsig
+*.jks
+*.keystore
 
 # Legacy web
 legacy-web/node_modules/

@@ -86,7 +86,7 @@ typedef struct {
     enum sr_screen screen, parent;
     int cursor, parent_cursor, road, help_page, pending_slot;
     int dirty, quit, audio_available, all_cleared;
-    int device, binding;
+    int device, binding, touch;
     char names[SR_BINDINGS][2][13];
     int toast_ticks;
     const char *toast;
@@ -99,6 +99,7 @@ void sr_session_start(sr_session *s, const sr_assets *a, int level, int mode);
 void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action);
 unsigned sr_session_tick(sr_session *s, const sr_assets *a, unsigned input, int rewind);
 int sr_session_choices(const sr_session *s);
+int sr_setting_at(const sr_session *s, int row);
 int sr_session_in_game(const sr_session *s);
 void sr_session_message(sr_session *s, const char *message);
 void sr_session_volume(sr_session *s, int percent);

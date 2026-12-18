@@ -25,14 +25,30 @@ system package's default target. Supply the SDL runtime separately if you
 link it dynamically. To omit the FM emulator, pass `-DSKYROADS_MUSIC=OFF`.
 Sound effects work independently.
 
-For an offline configuration, point `FETCHCONTENT_SOURCE_DIR_SDL3` and
-`FETCHCONTENT_SOURCE_DIR_NUKED_OPL3` at existing source trees. The revisions
+For an offline configuration, point `FETCHCONTENT_SOURCE_DIR_SDL3`,
+`FETCHCONTENT_SOURCE_DIR_MINIZ` and `FETCHCONTENT_SOURCE_DIR_NUKED_OPL3` at existing source trees. The revisions
 are pinned in [CMakeLists.txt](CMakeLists.txt). To use a modified emulator,
-point the second variable at the replacement and rebuild.
+point the last variable at the replacement and rebuild.
+
+## Android
+
+From a Linux x86-64 host with JDK 21, CMake, Ninja, Git, zip and unzip, set
+`ANDROID_HOME` to an Android SDK containing platform 36, Build Tools 36.0.0
+and NDK 28.2.13676358. Run `native/android/build.sh` to create
+`dist/SkyRoads-Android.apk` for ARM64 and x86-64. The script checks the
+signature, native libraries and 16 KiB alignment. It builds SDLActivity from
+the same SDL sources as the native libraries. Use `SDL_SOURCE` to specify
+an existing SDL checkout.
+
+Local builds reuse `~/.android/skyroads-preview.jks` by default. CI sets
+`SR_ANDROID_KEYSTORE` to a temporary path. A different signing key requires
+uninstalling the installed preview, which deletes its local data.
 
 ## Development controls
 
 ```sh
+native/build/skyroads skyroads.zip --list
+native/build/skyroads skyroads.zip --touch --play --level 1
 native/build/skyroads skyroads-dos/ --list
 native/build/skyroads skyroads-dos/ --roads
 native/build/skyroads skyroads-dos/ --level 5 --at 20.375
@@ -58,14 +74,17 @@ native/build/dumplevel skyroads-dos/ --map 7 /tmp/map.ppm
   set the window dimensions. Fullscreen follows the desktop.
 - `--saves DIR` isolates a test profile. `--no-audio` skips the audio device.
   For unattended work set `SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy`.
+- `--touch` previews the mobile launcher and controls. A selected document
+  is copied to the profile directory and validated before replacing the
+  last good ZIP. Desktop mode reads the selected archive in place.
 
 ## Releases
 
-[Build, test and release](../.github/workflows/release.yml) builds on Linux
-and Windows. Both jobs run CTest and launch their final package with dummy
+[Build, test and release](../.github/workflows/release.yml) builds for Linux,
+Windows and Android. Both desktop jobs run CTest and launch their final package with dummy
 SDL devices. Only the publish job on `main` can write releases. A new
 [`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
-Linux binary, Windows ZIP, dependency notices and `SHA256SUMS.txt`. The
+Linux binary, Windows ZIP, Android APK, dependency notices and `SHA256SUMS.txt`. The
 AppImage is included when its separate packaging and launch test passes.
 A suffix such as `-rc.1` selects
 a prerelease. Existing tags are left alone.
@@ -79,7 +98,8 @@ before packaging. Set `APPIMAGE_RUNTIME` to a local copy for offline use.
 ## Verification
 
 The default CTest suite uses synthetic roads and runs the launcher with
-dummy SDL devices. To include local game data, configure again and run
+dummy SDL devices. With Python 3 installed it also generates ZIP fixtures,
+including invalid archives. To include local game data, configure again and run
 
 ```sh
 cmake -S native -B native/build -DSKYROADS_DATA_DIR="$PWD/skyroads-dos"
@@ -103,12 +123,13 @@ unpacked executables and disassembly stay out of version control.
 
 | Path | Role |
 | --- | --- |
-| `src/lzs.c`, `pcx.c`, `gauge.c`, `roads.c`, `assets.c` | Read the game directory directly |
+| `src/data.c`, `lzs.c`, `pcx.c`, `gauge.c`, `roads.c`, `assets.c` | Read a game folder or ZIP and decode the DOS files |
 | `src/trekdat.c`, `render.c` | Projected spans, sprites, dashboard, palettes and Scale3x |
 | `src/sim.c`, `game.c` | DOS physics, input decoding, scene and sound events |
 | `src/audio.c` | Sound Blaster samples and the MUZAX sequencer |
 | `src/session.c`, `ui.c` | Menus, snapshot ring, save validation and indexed drawing |
 | `src/main.c` | SDL window, timing, file picker, devices and profile storage |
+| `src/touch.c`, `android/` | Touch input, landscape layout and APK packaging |
 | `tools/dumplevel.c`, `lzsinfo.c`, `simtrace.c` | Headless inspection and replay |
 | `re/` | [Current findings](re/NOTES.md), static scanner and Ghidra export |
 

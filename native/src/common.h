@@ -15,11 +15,13 @@ typedef int32_t i32;
 #define SR_SCREEN_H 200
 #define SR_PATH_MAX 1024
 
-/* Read a whole file. Returns NULL (and *size = 0) if it cannot be opened. */
-u8 *sr_read_file(const char *path, size_t *size);
-
-/* "dir/NAME" with the original DOS file name, falling back to lower case. */
-int sr_data_path(char *out, size_t cap, const char *dir, const char *name);
+/* One DOS game directory, either loose or inside a ZIP. */
+typedef struct sr_data sr_data;
+int sr_data_is_zip(const char *path);
+sr_data *sr_data_open(const char *path);
+void sr_data_close(sr_data *data);
+/* Caller owns the returned buffer. Failure returns NULL and sets *size to zero. */
+u8 *sr_data_read(sr_data *data, const char *name, size_t *size);
 
 void sr_die(const char *fmt, ...);
 void sr_warn(const char *fmt, ...);

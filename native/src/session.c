@@ -161,12 +161,21 @@ int sr_session_in_game(const sr_session *s) {
     return screen == SR_DRIVE || screen == SR_PAUSE || screen == SR_RESULT;
 }
 
+/* Touch mode fills the display and has no window size settings. */
+static const int touch_settings[] = {SR_SET_VOLUME, SR_SET_FILTER,   SR_SET_MUSIC, SR_SET_EFFECTS,
+                                     SR_SET_REWIND, SR_SET_CONTROLS, SR_SET_BACK};
+
+int sr_setting_at(const sr_session *s, int row) {
+    return s->touch ? touch_settings[row] : row;
+}
+
 int sr_session_choices(const sr_session *s) {
     switch (s->screen) {
     case SR_TITLE: return 6;
     case SR_PAUSE: return 7;
     case SR_RESULT: return 3;
-    case SR_SETTINGS: return SR_SETTINGS_COUNT;
+    case SR_SETTINGS:
+        return s->touch ? (int)(sizeof touch_settings / sizeof *touch_settings) : SR_SETTINGS_COUNT;
     case SR_CONTROLS: return SR_BINDINGS + 2;
     case SR_LOAD:
     case SR_SAVE: return SR_SLOTS + 1;
@@ -233,7 +242,10 @@ static void back(sr_session *s) {
         break;
     case SR_PAUSE: enter(s, SR_DRIVE, 0); break;
     case SR_CONFIRM: enter(s, SR_SAVE, s->pending_slot); break;
-    case SR_CONTROLS: enter(s, SR_SETTINGS, SR_SET_CONTROLS); break;
+    case SR_CONTROLS:
+        enter(s, SR_SETTINGS, 0);
+        s->cursor = sr_session_choices(s) - 2; /* Controls is immediately above Back. */
+        break;
     default: enter(s, s->parent, s->parent_cursor); break;
     }
 }
@@ -295,6 +307,7 @@ static void choose(sr_session *s, const sr_assets *a) {
             load(s, n);
         break;
     case SR_SETTINGS:
+        n = sr_setting_at(s, n);
         if (n == SR_SET_BACK)
             back(s);
         else if (n == SR_SET_CONTROLS)
@@ -351,7 +364,7 @@ void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action)
         else if (action == SR_UP || action == SR_DOWN) {
             if (count) s->cursor = (s->cursor + delta + count) % count;
         } else if (s->screen == SR_SETTINGS)
-            toggle(s, s->cursor, delta);
+            toggle(s, sr_setting_at(s, s->cursor), delta);
         else if (s->screen == SR_CONTROLS)
             s->device ^= 1;
         break;

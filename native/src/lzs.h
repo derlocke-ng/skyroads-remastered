@@ -35,6 +35,6 @@ int sr_lzs_parse_images(const u8 *data, size_t len, sr_image *out, int max);
 void sr_image_free(sr_image *img);
 
 /* Load a file and parse it. Returns record count, 0 if the file is missing. */
-int sr_lzs_load_images(const char *path, sr_image *out, int max);
+int sr_lzs_load_images(sr_data *data, const char *path, sr_image *out, int max);
 
 #endif

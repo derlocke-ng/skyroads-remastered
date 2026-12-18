@@ -10,9 +10,9 @@ static const char *world_names[10] = {"Red Heat",  "Into the Sun",  "Blue Planet
                                       "Misty",     "Asteroid Belt", "Crab Nebula", "Over the Base",
                                       "The Earth", "Druidia"};
 
-int sr_roads_load(const char *path, sr_level *levels, int max) {
+int sr_roads_load(sr_data *data, sr_level *levels, int max) {
     size_t len;
-    u8 *d = sr_read_file(path, &len);
+    u8 *d = sr_data_read(data, "ROADS.LZS", &len);
     if (!d) return 0;
     if (len < 4) {
         free(d);

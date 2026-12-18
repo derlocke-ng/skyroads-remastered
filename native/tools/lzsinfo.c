@@ -71,9 +71,8 @@ int main(int argc, char **argv) {
     }
 
     if (!strcmp(argv[2], "--gauge") && argc > 3) {
-        char path[SR_PATH_MAX];
         sr_gauge g;
-        if (!sr_data_path(path, sizeof path, a.dir, argv[3]) || !sr_gauge_load(path, &g)) sr_die("cannot load %s", argv[3]);
+        if (!sr_gauge_load(a.data, argv[3], &g)) sr_die("cannot load %s", argv[3]);
         printf("%s: %d states\n", argv[3], g.n);
         for (int i = 0; i < g.n; i++)
             printf("  [%2d] at %3d,%3d  %2dx%2d\n", i, g.st[i].x, g.st[i].y, g.st[i].w, g.st[i].h);
@@ -89,12 +88,11 @@ int main(int argc, char **argv) {
             putchar('\n');
         }
     } else {
-        char path[SR_PATH_MAX];
         sr_image img[SR_MAX_RECORDS];
         int n;
-        if (!sr_data_path(path, sizeof path, a.dir, argv[2])) sr_die("missing %s", path);
-        if (strstr(argv[2], ".PCX") || strstr(argv[2], ".pcx")) n = sr_pcx_load(path, &img[0]);
-        else n = sr_lzs_load_images(path, img, SR_MAX_RECORDS);
+        if (strstr(argv[2], ".PCX") || strstr(argv[2], ".pcx")) n = sr_pcx_load(a.data, argv[2], &img[0]);
+        else n = sr_lzs_load_images(a.data, argv[2], img, SR_MAX_RECORDS);
+        if (!n) sr_die("cannot load %s", argv[2]);
         for (int i = 0; i < n; i++) {
             const sr_image *r = &img[i];
             printf("[%d] @0x%05zx  %3d colours  %s%dx%d\n", i, r->file_off, r->ncolors, r->pix ? "" : "palette only ", r->w,

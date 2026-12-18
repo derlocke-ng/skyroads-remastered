@@ -12,6 +12,9 @@ strip --strip-unneeded "$dist/$bin"
     echo "SDL 3.4.18"
     cat "$package/LICENSE-SDL3.txt"
     echo
+    echo "miniz 3.1.0"
+    cat "$package/LICENSE-miniz.txt"
+    echo
     echo "Nuked OPL3, Copyright (C) 2013-2020 Nuke.YKT"
     echo "LGPL 2.1 or later"
     cat "$package/LICENSE-Nuked-OPL3.txt"

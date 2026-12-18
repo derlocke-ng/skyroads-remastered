@@ -62,7 +62,7 @@ jobs:
           SDL_AUDIO_DRIVER: dummy
         run: |
           New-Item -ItemType Directory -Path dist
-          $files = 'package/skyroads.exe', 'package/README.md', 'package/LICENSE-SDL3.txt', 'package/LICENSE-Nuked-OPL3.txt'
+          $files = 'package/skyroads.exe', 'package/README.md', 'package/LICENSE-SDL3.txt', 'package/LICENSE-miniz.txt', 'package/LICENSE-Nuked-OPL3.txt'
           $zip = 'SkyRoads-Windows-x64.zip'
           Compress-Archive -LiteralPath $files -DestinationPath "dist/$zip"
           Expand-Archive -LiteralPath "dist/$zip" -DestinationPath smoke
@@ -80,8 +80,42 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Prepare JDK 21, SDK and NDK
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          if ! command -v ninja >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ninja-build
+          fi
+      - name: Build, sign and verify the Android preview
+        env:
+          SR_ANDROID_KEYSTORE: ${{ runner.temp }}/skyroads-preview.jks
+        run: |
+          native/android/build.sh dist/SkyRoads-Android.apk
+          cd dist
+          sha256sum SkyRoads-Android.apk > android.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SkyRoads-Android
+          path: |
+            dist/SkyRoads-Android.apk
+            dist/android.sha256
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: native
+    needs: [native, android]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -112,18 +146,22 @@ jobs:
           VERSION: ${{ steps.version.outputs.new }}
         run: |
           cd dist
-          cat linux.sha256 windows.sha256 | tr -d '\r' > SHA256SUMS.txt
+          cat linux.sha256 windows.sha256 android.sha256 | tr -d '\r' > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
           cat > notes.md <<'NOTES'
-          **Windows x64** — Extract the ZIP and open skyroads.exe.
+          **Windows x64** — Extract SkyRoads-Windows-x64.zip and open skyroads.exe.
 
           **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. SDL is included. No AppImage runtime or FUSE is needed.
 
-          Drop your own extracted DOS SkyRoads folder or ROADS.LZS onto the window. Keep the game files together. No DOS data is included.
+          **Android preview** — Install SkyRoads-Android.apk on Android 8 or newer (ARM64 or x86-64). Tap Open Game ZIP and select your original DOS SkyRoads ZIP. Slide on the left pad to steer and accelerate. Tap Jump on the right. Hold REW to rewind.
+
+          Each Android preview has a temporary signing key. Changing previews requires uninstalling the previous build, which clears saves and the private copy of the ZIP.
+
+          On desktop, drop your own DOS SkyRoads ZIP, game folder or ROADS.LZS onto the launcher. Keep the DOS ZIP compressed. No original data is included.
 
           Choose Select Road and press Enter. Use Up to accelerate and Space to jump. Esc pauses, Backspace rewinds, F1 opens settings, F4 changes filters and M mutes.
           NOTES
-          files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
+          files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip SkyRoads-Android.apk THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
           if grep -q '  SkyRoads-x86_64\.AppImage$' linux.sha256; then files+=(SkyRoads-x86_64.AppImage); fi
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi

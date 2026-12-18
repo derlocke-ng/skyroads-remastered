@@ -13,9 +13,9 @@ typedef struct {
     int n;
 } sr_imageset;
 
-/* Everything the original loads from its directory ("loading data files"). */
+/* Everything the original loads from one folder or ZIP. */
 typedef struct {
-    char dir[SR_PATH_MAX];
+    sr_data *data;
 
     sr_level level[SR_MAX_LEVELS];
     int nlevels;
@@ -39,13 +39,15 @@ typedef struct {
     size_t intro_snd_len; /* INTRO.SND: raw 8-bit unsigned PCM */
     u8 *demo;
     size_t demo_len; /* DEMO.REC: one input byte per 0x666 units of z */
+    u8 *cfg;
+    size_t cfg_len; /* Optional DOS progress, imported only without a local profile. */
     sr_trekdat trekdat; /* TREKDAT.LZS: the pre-projected road polygons, 8 phases */
     u8 *muzax;
     size_t muzax_len; /* MUZAX.LZS: ten compressed AdLib tracks */
 } sr_assets;
 
-/* Load everything from dir. Returns 0 if ROADS.LZS is missing. Missing optional files only warn. */
-int sr_assets_open(sr_assets *a, const char *dir);
+/* Returns 0 if ROADS.LZS cannot be loaded. Missing optional files only warn. */
+int sr_assets_open(sr_assets *a, const char *path);
 void sr_assets_close(sr_assets *a);
 
 /* First record with pixels in a set, or NULL. */

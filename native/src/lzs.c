@@ -160,9 +160,9 @@ void sr_image_free(sr_image *img) {
     img->w = img->h = 0;
 }
 
-int sr_lzs_load_images(const char *path, sr_image *out, int max) {
+int sr_lzs_load_images(sr_data *data, const char *path, sr_image *out, int max) {
     size_t len;
-    u8 *d = sr_read_file(path, &len);
+    u8 *d = sr_data_read(data, path, &len);
     if (!d) return 0;
     int n = sr_lzs_parse_images(d, len, out, max);
     free(d);

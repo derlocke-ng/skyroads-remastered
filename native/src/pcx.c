@@ -4,10 +4,10 @@
 #include <string.h>
 
 /* LOGO.PCX: version 5, 8 bpp, 1 plane, RLE, 256-colour palette appended after 0x0C. */
-int sr_pcx_load(const char *path, sr_image *img) {
+int sr_pcx_load(sr_data *data, const char *path, sr_image *img) {
     memset(img, 0, sizeof *img);
     size_t len;
-    u8 *d = sr_read_file(path, &len);
+    u8 *d = sr_data_read(data, path, &len);
     if (!d) return 0;
     if (len < 128 + 769 || d[0] != 0x0A || d[3] != 8 || d[65] != 1 || d[len - 769] != 0x0C) {
         sr_warn("%s: not an 8-bit PCX", path);

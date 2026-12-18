@@ -28,7 +28,7 @@ typedef struct {
     u8 *data;
 } sr_gauge;
 
-int sr_gauge_load(const char *path, sr_gauge *g); /* 1 on success */
+int sr_gauge_load(sr_data *data, const char *path, sr_gauge *g); /* 1 on success */
 void sr_gauge_free(sr_gauge *g);
 
 #endif

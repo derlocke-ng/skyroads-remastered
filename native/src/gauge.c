@@ -25,10 +25,10 @@ static int try_parse(const u8 *d, size_t len, int n, sr_gauge *g) {
     return 1;
 }
 
-int sr_gauge_load(const char *path, sr_gauge *g) {
+int sr_gauge_load(sr_data *data, const char *path, sr_gauge *g) {
     memset(g, 0, sizeof *g);
     size_t len;
-    u8 *d = sr_read_file(path, &len);
+    u8 *d = sr_data_read(data, path, &len);
     if (!d) return 0;
     g->data = d;
     for (int n = 1; n <= SR_GAUGE_MAX_STATES; n++)

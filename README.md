@@ -3,13 +3,13 @@
 [![Build, test and release](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml/badge.svg)](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/derlocke-ng/skyroads-remastered)](https://github.com/derlocke-ng/skyroads-remastered/releases/latest)
 
-Fly all 30 roads of the 1993 DOS game in a native Linux or Windows window.
+Fly all 30 roads of the 1993 DOS game on Linux, Windows and Android.
 The port reads your game files directly. It includes a road selector, three
 save slots, 12 seconds of rewind, gamepad support, graphics filters, Sound
 Blaster effects and AdLib music.
 
 **Bring your own copy of SkyRoads.** The source and builds contain no original
-game files. You can play without DOSBox, the DOS executable or an extraction step.
+game files. You can play directly from your DOS game ZIP without DOSBox.
 
 ## Download and play
 
@@ -17,15 +17,31 @@ game files. You can play without DOSBox, the DOS executable or an extraction ste
 | --- | --- | --- |
 | Windows x64 | [Windows ZIP](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip) | Extract the ZIP and open `skyroads.exe`. |
 | Linux x86-64 | [Linux binary](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Linux-x86_64) | Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. |
+| Android 8+ (ARM64 or x86-64) | [Android preview APK](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Android.apk) | Install the APK and tap **Open Game ZIP**. |
 
 [Release notes and optional AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt) · [Dependency notices](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/THIRD-PARTY-NOTICES.txt)
 
-1. Drop the **extracted DOS game folder** or its **ROADS.LZS** file onto the
-   window. You can also press Enter to browse. Keep the rest of the game files
-   together. Press Ctrl+O on the title screen to choose a different folder.
+1. Select your **original DOS SkyRoads ZIP**. Keep the game files together
+   alongside `ROADS.LZS` at the root of the ZIP or in a folder inside it.
+   The reader supports ordinary unencrypted ZIPs up to 32 MiB.
+   On desktop, drop the ZIP, a game folder or `ROADS.LZS` onto the window.
+   Press Enter to browse files or F to browse folders. On the title screen,
+   Ctrl+O opens a file and Ctrl+Shift+O opens a folder.
 2. Choose **Select Road**, pick any of the 30 roads with the arrows and press Enter.
    Accelerate with Up and jump gaps with Space. Fly through the last tunnel
    to finish. Choose **Watch Demo** to see a complete run.
+
+## Android preview
+
+The app keeps a private copy of the selected ZIP and opens it on subsequent
+launches. Tap **ZIP** on the title screen to replace it. Tap **Select Road**,
+then tap the road you want. Slide your left thumb up to accelerate, down to
+brake and diagonally to steer while accelerating. Tap **Jump** on the right,
+hold **REW** to rewind, or tap **Pause** for saves and settings.
+
+**Keep the original ZIP.** Each preview build uses a temporary signing key.
+Installing another preview requires uninstalling the previous build, which
+removes the private copy and local saves.
 
 ## Controls
 
@@ -83,7 +99,7 @@ compatible build when resuming.
 ## Build from source
 
 Use Git, a C11 compiler and CMake 3.21 or later. The first build fetches
-[SDL3](https://github.com/libsdl-org/SDL) and
+[SDL3](https://github.com/libsdl-org/SDL), [miniz](https://github.com/richgel999/miniz) and
 [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3). The devcontainer
 includes the Linux development headers.
 
@@ -95,10 +111,12 @@ cmake --install native/build --config Release --prefix package
 ```
 
 Run `package/skyroads` on Linux or `package\skyroads.exe` on Windows.
-A `skyroads-dos` folder next to the executable or in the working directory is
-detected automatically. You can also pass a folder on the command line.
+The desktop app remembers your last selection. It also looks for `skyroads.zip`,
+`SKYROADS.ZIP`, `skyroads-dos.zip` or a `skyroads-dos` folder next to the
+executable and in the working directory. You can pass any ZIP name directly.
 
 ```sh
+package/skyroads skyroads.zip
 package/skyroads skyroads-dos/
 package/skyroads skyroads-dos/ --play --level 1
 package/skyroads skyroads-dos/ --demo --filter scale3x
@@ -115,10 +133,15 @@ This is a single-player preview.
 
 See the [development guide](native/README.md) for replay tests, data tools,
 the free camera and build options. The [reverse-engineering notes](native/re/NOTES.md)
-document the original routines. The [Three.js prototype](legacy-web/) is archived.
+document the original routines.
 
 ## Credits
 
 SkyRoads is © 1993 BlueMoon Interactive. This is an unofficial preservation
 project. The original game files remain with their owners. The engine license
-is still undecided. The builds include notices for SDL3 and Nuked OPL3.
+is still undecided. The builds include notices for SDL3, miniz and Nuked OPL3.
+
+> [!NOTE]
+> Made with the help of AI (OpenCode, Anthropic's Claude and OpenAI Codex) and tested before each release.
+> Mistakes can still happen. Please [report issues](https://github.com/derlocke-ng/skyroads-remastered/issues)
+> with the version, platform, game edition, settings and steps to reproduce. Keep original game files private.

@@ -67,7 +67,7 @@ typedef struct {
 } sr_level;
 
 /* Index 0 is the demo road; 1.. are world w road r at 1 + (w-1)*3 + (r-1). */
-int sr_roads_load(const char *path, sr_level *levels, int max);
+int sr_roads_load(sr_data *data, sr_level *levels, int max);
 const char *sr_level_name(int index); /* "Demo", "Red Heat R1", ... */
 const char *sr_world_name(int world); /* 0..9 */
 int sr_level_world(int index);        /* background WORLDn.LZS to use */

@@ -81,7 +81,7 @@ static void banner(sr_fb *fb, int y, const char *label) {
     center(fb, y, label, GOLD);
 }
 
-void sr_ui_setup(sr_fb *fb, const char *error) {
+void sr_ui_setup(sr_fb *fb, const char *error, int touch) {
     sr_fb_set_pal(fb, INK, ui_pal, 8);
     sr_fb_clear(fb, INK);
     for (int i = 1; i < 150; i++)
@@ -94,9 +94,19 @@ void sr_ui_setup(sr_fb *fb, const char *error) {
     panel(fb, 24, 37, 272, 106);
     center(fb, 49, "S K Y R O A D S", WHITE);
     center(fb, 62, "REMASTERED", CYAN);
-    center(fb, 84, "DROP YOUR DOS GAME FOLDER HERE", ICE);
-    center(fb, 96, "OR SELECT THE FOLDER WITH ROADS.LZS", ICE);
-    banner(fb, 120, "ENTER  /  BROWSE");
+    if (touch) {
+        center(fb, 84, "CHOOSE YOUR ORIGINAL DOS GAME ZIP", ICE);
+        center(fb, 96, "THE APP KEEPS A PRIVATE COPY", ICE);
+        panel(fb, 94, 110, 132, 23);
+        center(fb, 118, "OPEN GAME ZIP", GOLD);
+    } else {
+        center(fb, 84, "DROP YOUR DOS GAME ZIP OR FOLDER HERE", ICE);
+        center(fb, 96, "OR CHOOSE ROADS.LZS FROM THE GAME", ICE);
+        panel(fb, 43, 112, 111, 19);
+        panel(fb, 166, 112, 111, 19);
+        text(fb, 51, 118, "ENTER  OPEN FILE", GOLD);
+        text(fb, 180, 118, "F  OPEN FOLDER", GOLD);
+    }
     if (error) banner(fb, 166, error);
 }
 
@@ -250,24 +260,26 @@ static void menu(sr_fb *fb, const sr_session *s) {
             if (i < SR_BINDINGS)
                 right = s->binding && i == s->cursor ? "PRESS INPUT" : s->names[i][s->device];
             break;
-        case SR_SETTINGS:
-            left = settings[i];
-            if (i == SR_SET_VOLUME) {
+        case SR_SETTINGS: {
+            int item = sr_setting_at(s, i);
+            left = settings[item];
+            if (item == SR_SET_VOLUME) {
                 snprintf(buf, sizeof buf, "%u%%", (unsigned)p->volume);
                 right = p->muted ? "MUTED" : buf;
             }
-            if (i == SR_SET_FILTER) right = sr_filter_names[p->filter];
-            if (i == SR_SET_RESOLUTION) {
+            if (item == SR_SET_FILTER) right = sr_filter_names[p->filter];
+            if (item == SR_SET_RESOLUTION) {
                 const int *size = sr_resolutions[p->resolution];
                 snprintf(buf, sizeof buf, "%d X %d", size[0], size[1]);
                 right = p->resolution ? buf : "AUTO";
             }
-            if (i == SR_SET_INTEGER) right = onoff(p->integer);
-            if (i == SR_SET_FULLSCREEN) right = onoff(p->fullscreen);
-            if (i == SR_SET_MUSIC) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
-            if (i == SR_SET_EFFECTS) right = (s->audio_available & 2) ? onoff(p->effects) : "UNAVAILABLE";
-            if (i == SR_SET_REWIND) right = onoff(p->rewind);
+            if (item == SR_SET_INTEGER) right = onoff(p->integer);
+            if (item == SR_SET_FULLSCREEN) right = onoff(p->fullscreen);
+            if (item == SR_SET_MUSIC) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
+            if (item == SR_SET_EFFECTS) right = (s->audio_available & 2) ? onoff(p->effects) : "UNAVAILABLE";
+            if (item == SR_SET_REWIND) right = onoff(p->rewind);
             break;
+        }
         case SR_SAVE:
         case SR_LOAD:
             if (i == SR_SLOTS)
@@ -303,14 +315,18 @@ static void menu(sr_fb *fb, const sr_session *s) {
     }
     if (s->screen == SR_RESULT && !g->ship.finished && s->profile.rewind && s->count)
         banner(fb, 168,
-               p->keys[5] || p->buttons[5] ? "HOLD REWIND TO RETRY" : "HOLD BACKSPACE OR LB TO REWIND");
+               s->touch || p->keys[5] || p->buttons[5] ? "HOLD REWIND TO RETRY"
+                                                       : "HOLD BACKSPACE OR LB TO REWIND");
     if (s->screen == SR_PAUSE) banner(fb, 178, "PAUSED");
     if (s->screen == SR_SETTINGS && s->cursor == SR_SET_VOLUME)
-        banner(fb, 189, "LEFT / RIGHT ADJUST    M MUTE");
-    if (s->screen == SR_SETTINGS && s->cursor == SR_SET_RESOLUTION)
+        banner(fb, 189, s->touch ? "DRAG TO ADJUST   TAP VOLUME TO MUTE" : "LEFT / RIGHT ADJUST    M MUTE");
+    if (!s->touch && s->screen == SR_SETTINGS && s->cursor == SR_SET_RESOLUTION)
         banner(fb, 189, p->fullscreen ? "APPLIES IN WINDOWED MODE" : "LEFT / RIGHT CHANGE WINDOW SIZE");
     if (s->screen == SR_CONTROLS)
-        banner(fb, 178, s->binding ? "ESC TO CANCEL" : "LEFT / RIGHT CHANGES DEVICE");
+        banner(fb, 178,
+               s->binding ? "CANCEL WITH BACK"
+               : s->touch ? "TAP HEADING TO SWITCH DEVICE"
+                          : "LEFT / RIGHT CHANGES DEVICE");
 }
 
 static void help(sr_fb *fb, const sr_assets *a, const sr_session *s) {
@@ -322,6 +338,16 @@ static void help(sr_fb *fb, const sr_assets *a, const sr_session *s) {
     }
     panel(fb, 18, 19, 284, 160);
     center(fb, 30, "REACH THE FINAL TUNNEL", CYAN);
+    if (s->touch) {
+        center(fb, 51, "SLIDE YOUR LEFT THUMB ON THE PAD", WHITE);
+        center(fb, 67, "UP FOR THRUST / DOWN TO BRAKE", ICE);
+        center(fb, 81, "MOVE DIAGONALLY TO STEER AND THRUST", ICE);
+        center(fb, 102, "TAP JUMP WITH YOUR RIGHT THUMB", WHITE);
+        center(fb, 116, "HOLD REW TO REWIND AFTER A CRASH", ICE);
+        center(fb, 137, "PAUSE TO SAVE OR CHANGE SETTINGS", ICE);
+        center(fb, 161, "TAP FOR ORIGINAL HELP", GOLD);
+        return;
+    }
     static const char *lines[] = {
         "STEER      LEFT / RIGHT    D-PAD",      "THRUST     UP              STICK UP",
         "BRAKE      DOWN            STICK DOWN", "JUMP       SPACE           A",

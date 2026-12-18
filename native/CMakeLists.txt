@@ -31,10 +31,14 @@ if(SKYROADS_SYSTEM_SDL)
     message(STATUS "SDL3: linking static system library")
   endif()
 else()
-  # Build SDL3 statically so the resulting binary runs on machines without
-  # SDL installed (e.g. built in the devcontainer, run on the host).
-  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  # SDLActivity loads libSDL3.so and libmain.so. Desktop builds embed SDL.
+  if(ANDROID)
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+  else()
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  endif()
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   set(SDL_TESTS OFF CACHE BOOL "" FORCE)
   set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -53,9 +57,20 @@ if(NOT TARGET skyroads_sdl)
   target_link_libraries(skyroads_sdl INTERFACE SDL3::SDL3)
 endif()
 
+# Only the ZIP reader and inflater are needed. Keep releases self-contained.
+FetchContent_Declare(miniz
+  URL https://codeload.github.com/richgel999/miniz/tar.gz/refs/tags/3.1.0
+  URL_HASH SHA256=09569fc19d060ac9f5999ba9356728c2494ebe6a24ac0eb0a6b6ae3d396cfea6
+)
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(BUILD_SHARED_LIBS OFF)
+FetchContent_MakeAvailable(miniz)
+target_compile_definitions(miniz PUBLIC MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS)
+
 # Everything except the SDL front-end: pure C, no platform dependencies.
 add_library(srcore STATIC
   src/common.c
+  src/data.c
   src/lzs.c
   src/pcx.c
   src/roads.c
@@ -67,9 +82,11 @@ add_library(srcore STATIC
   src/game.c
   src/audio.c
   src/session.c
+  src/touch.c
   src/ui.c
 )
 target_include_directories(srcore PUBLIC src)
+target_link_libraries(srcore PRIVATE miniz)
 
 if(SKYROADS_MUSIC)
   FetchContent_Declare(nuked_opl3
@@ -84,11 +101,24 @@ if(SKYROADS_MUSIC)
   configure_file(${nuked_opl3_SOURCE_DIR}/LICENSE LICENSE-Nuked-OPL3.txt COPYONLY)
 endif()
 
-add_executable(skyroads src/main.c)
+if(ANDROID)
+  add_library(skyroads SHARED src/main.c)
+  set_target_properties(skyroads PROPERTIES OUTPUT_NAME main)
+else()
+  add_executable(skyroads src/main.c)
+endif()
 target_compile_definitions(skyroads PRIVATE SR_VERSION="${SKYROADS_VERSION}")
 target_link_libraries(skyroads PRIVATE srcore skyroads_sdl)
+if(ANDROID)
+  target_compile_options(srcore PRIVATE -Wall -Wextra -Wshadow)
+  target_compile_options(skyroads PRIVATE -Wall -Wextra -Wshadow -Wno-unused-parameter)
+  target_link_libraries(skyroads PRIVATE m)
+  configure_file(${miniz_SOURCE_DIR}/LICENSE LICENSE-miniz.txt COPYONLY)
+  return()
+endif()
 install(TARGETS skyroads RUNTIME DESTINATION .)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../README.md" DESTINATION .)
+install(FILES "${miniz_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE-miniz.txt)
 if(NOT SKYROADS_SYSTEM_SDL)
   install(FILES "${sdl3_SOURCE_DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-SDL3.txt)
 endif()
@@ -117,6 +147,12 @@ if(BUILD_TESTING)
   set_tests_properties(version PROPERTIES PASS_REGULAR_EXPRESSION "SkyRoads Remastered v${SKYROADS_VERSION}")
   add_test(NAME launcher COMMAND skyroads --saves test-save --frames 2 --shot launcher.bmp)
   set_tests_properties(launcher PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+  find_package(Python3 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME zip COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/zip_test.py"
+             $<TARGET_FILE:skyroads> $<TARGET_FILE:session_test> "${SKYROADS_DATA_DIR}")
+    set_tests_properties(zip PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+  endif()
   if(SKYROADS_DATA_DIR)
     add_test(NAME game_data COMMAND session_test "${SKYROADS_DATA_DIR}")
     add_test(NAME demo COMMAND skyroads "${SKYROADS_DATA_DIR}" --saves test-save --demo --frames 24 --shot demo.bmp)
