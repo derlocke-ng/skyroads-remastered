@@ -24,7 +24,7 @@ static const u8 font[][7] = {
     {31, 1, 2, 4, 8, 8, 8},       {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14},
     {0, 0, 0, 0, 0, 0, 0},        {1, 1, 2, 4, 8, 16, 16},      {0, 0, 0, 31, 0, 0, 0},
     {0, 0, 0, 0, 0, 0, 4},        {0, 4, 0, 0, 0, 4, 0},        {8, 4, 2, 1, 2, 4, 8},
-    {2, 4, 8, 16, 8, 4, 2},       {0, 0, 17, 2, 4, 8, 17},      {0, 4, 4, 31, 4, 4, 0},
+    {2, 4, 8, 16, 8, 4, 2},       {25, 26, 2, 4, 8, 11, 19},    {0, 4, 4, 31, 4, 4, 0},
     {14, 17, 1, 2, 4, 0, 4}};
 
 static void text(sr_fb *fb, int x, int y, const char *label, int color) {
@@ -155,6 +155,21 @@ static int row_y(const sr_session *s) {
     return s->screen == SR_TITLE ? 87 : 112 - 7 * sr_session_choices(s);
 }
 
+enum { VOLUME_X = 142, VOLUME_W = 80 };
+
+int sr_ui_volume_at(sr_session *s, int x, int y, int dragging) {
+    if (s->screen != SR_SETTINGS) return 0;
+    if (!dragging &&
+        (x < VOLUME_X - 3 || x > VOLUME_X + VOLUME_W + 3 || y < row_y(s) - 3 || y >= row_y(s) + 10))
+        return 0;
+    s->cursor = SR_SET_VOLUME;
+    int step = VOLUME_W * SR_VOLUME_STEP / 100;
+    int value = ((x - VOLUME_X + step / 2) / step) * SR_VOLUME_STEP;
+    value = value < 0 ? 0 : value > 100 ? 100 : value;
+    if (s->profile.muted || s->profile.volume != value) sr_session_volume(s, value);
+    return 1;
+}
+
 static void menu(sr_fb *fb, const sr_session *s) {
     const sr_profile *p = &s->profile;
     const sr_game *g = &s->game;
@@ -162,8 +177,9 @@ static void menu(sr_fb *fb, const sr_session *s) {
                                       "SETTINGS",    "HOW TO PLAY", "QUIT"};
     static const char *paused[] = {"RESUME",   "RESTART ROAD", "SAVE GAME", "LOAD GAME",
                                    "SETTINGS", "SELECT ROAD",  "MAIN MENU"};
-    static const char *settings[] = {"FILTER",        "INTEGER SCALE", "FULLSCREEN", "MUSIC",
-                                     "SOUND EFFECTS", "REWIND",        "CONTROLS",   "BACK"};
+    static const char *settings[SR_SETTINGS_COUNT] = {"VOLUME",     "FILTER",   "INTEGER SCALE",
+                                                      "FULLSCREEN", "MUSIC",    "SOUND EFFECTS",
+                                                      "REWIND",     "CONTROLS", "BACK"};
     static const char *bindings[] = {"LEFT", "RIGHT",  "THRUST",         "BRAKE",
                                      "JUMP", "REWIND", "RESET DEFAULTS", "BACK"};
     static const char *filters[] = {"SHARP", "SMOOTH", "SCALE3X"};
@@ -217,12 +233,16 @@ static void menu(sr_fb *fb, const sr_session *s) {
             break;
         case SR_SETTINGS:
             left = settings[i];
-            if (i == 0) right = filters[p->filter];
-            if (i == 1) right = onoff(p->integer);
-            if (i == 2) right = onoff(p->fullscreen);
-            if (i == 3) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
-            if (i == 4) right = (s->audio_available & 2) ? onoff(p->effects) : "UNAVAILABLE";
-            if (i == 5) right = onoff(p->rewind);
+            if (i == SR_SET_VOLUME) {
+                snprintf(buf, sizeof buf, "%u%%", (unsigned)p->volume);
+                right = p->muted ? "MUTED" : buf;
+            }
+            if (i == SR_SET_FILTER) right = filters[p->filter];
+            if (i == SR_SET_INTEGER) right = onoff(p->integer);
+            if (i == SR_SET_FULLSCREEN) right = onoff(p->fullscreen);
+            if (i == SR_SET_MUSIC) right = (s->audio_available & 1) ? onoff(p->music) : "UNAVAILABLE";
+            if (i == SR_SET_EFFECTS) right = (s->audio_available & 2) ? onoff(p->effects) : "UNAVAILABLE";
+            if (i == SR_SET_REWIND) right = onoff(p->rewind);
             break;
         case SR_SAVE:
         case SR_LOAD:
@@ -250,11 +270,19 @@ static void menu(sr_fb *fb, const sr_session *s) {
         }
         text(fb, x + 24, y, left, active ? GOLD : WHITE);
         if (right) text(fb, x + w - 14 - 6 * (int)strlen(right), y, right, active ? GOLD : CYAN);
+        if (s->screen == SR_SETTINGS && i == SR_SET_VOLUME) {
+            int fill = p->muted ? 0 : VOLUME_W * p->volume / 100;
+            sr_fb_fill_rect(fb, VOLUME_X, y + 2, VOLUME_W, 3, STEEL);
+            sr_fb_fill_rect(fb, VOLUME_X, y + 2, fill, 3, CYAN);
+            sr_fb_fill_rect(fb, VOLUME_X + fill - 1, y, 3, 7, active ? GOLD : WHITE);
+        }
     }
     if (s->screen == SR_RESULT && !g->ship.finished && s->profile.rewind && s->count)
         banner(fb, 168,
                p->keys[5] || p->buttons[5] ? "HOLD REWIND TO RETRY" : "HOLD BACKSPACE OR LB TO REWIND");
     if (s->screen == SR_PAUSE) banner(fb, 178, "PAUSED");
+    if (s->screen == SR_SETTINGS && s->cursor == SR_SET_VOLUME)
+        banner(fb, 184, "LEFT / RIGHT ADJUST    M MUTE");
     if (s->screen == SR_CONTROLS)
         banner(fb, 178, s->binding ? "ESC TO CANCEL" : "LEFT / RIGHT CHANGES DEVICE");
 }
@@ -272,21 +300,18 @@ static void help(sr_fb *fb, const sr_assets *a, const sr_session *s) {
         "STEER      LEFT / RIGHT    D-PAD",      "THRUST     UP              STICK UP",
         "BRAKE      DOWN            STICK DOWN", "JUMP       SPACE           A",
         "REWIND     BACKSPACE       LB",         "PAUSE      ESC             START",
-        "SAVE/LOAD  F5 / F9         PAUSE MENU", "FILTER     F4              SETTINGS"};
-    for (int i = 0; i < 8; i++)
-        text(fb, 40, 50 + i * 13, lines[i], WHITE);
+        "SAVE/LOAD  F5 / F9         PAUSE MENU", "FILTER     F4              SETTINGS",
+        "VOLUME     - / +   M MUTE  SETTINGS"};
+    for (int i = 0; i < 9; i++)
+        text(fb, 40, 48 + i * 12, lines[i], WHITE);
     center(fb, 161, "SPACE / A FOR ORIGINAL HELP", GOLD);
 }
 
 void sr_ui_draw(sr_fb *fb, const sr_assets *a, const sr_session *s) {
     const sr_game *g = &s->game;
-    int drive_bg = s->screen == SR_DRIVE || s->screen == SR_PAUSE || s->screen == SR_RESULT ||
-                   ((s->screen == SR_SETTINGS || s->screen == SR_CONTROLS || s->screen == SR_LOAD ||
-                     s->screen == SR_SAVE || s->screen == SR_CONFIRM) &&
-                    s->parent != SR_TITLE);
     memset(fb->pal, 0, sizeof fb->pal);
     sr_fb_set_pal(fb, INK, ui_pal, 8);
-    if (drive_bg) {
+    if (sr_session_in_game(s)) {
         sr_scene scene;
         sr_game_scene(g, a, &scene);
         scene.show_backdrop = s->backdrop;

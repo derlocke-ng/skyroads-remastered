@@ -218,7 +218,8 @@ typedef struct {
     int track;
     char *prefs;
     const char *error;
-    bool browsing, capture, block_jump;
+    bool browsing, capture, block_jump, volume_drag;
+    int gain;
     int axis[2];
 } app;
 
@@ -353,17 +354,26 @@ static void audio_init(app *run) {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, SR_AUDIO_RATE};
     run->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    if (run->stream) SDL_ResumeAudioStreamDevice(run->stream);
+    /* Open paused and silent. No buffer can play at SDL's full default gain
+     * while the user's profile is being loaded. */
+    if (run->stream) {
+        SDL_SetAudioStreamGain(run->stream, 0.0f);
+        run->gain = -1;
+        SDL_ResumeAudioStreamDevice(run->stream);
+    }
 }
 
 /* Queue short blocks on the main thread. No callback reads mutable assets or game state. */
 static void pump_audio(app *run) {
     if (!run->stream || !run->assets.nlevels) return;
     sr_session *s = &run->session;
-    bool driving = s->screen == SR_DRIVE || s->screen == SR_PAUSE || s->screen == SR_RESULT ||
-                   ((s->screen == SR_LOAD || s->screen == SR_SAVE || s->screen == SR_SETTINGS ||
-                     s->screen == SR_CONTROLS || s->screen == SR_CONFIRM) &&
-                    s->parent != SR_TITLE);
+    int volume = s->profile.muted ? 0 : s->profile.volume;
+    if (run->gain != volume) {
+        /* Stream gain applies to already queued music and effects too. */
+        if (!SDL_SetAudioStreamGain(run->stream, volume / 100.0f)) return;
+        run->gain = volume;
+    }
+    bool driving = sr_session_in_game(s);
     int target = driving ? 1 + (s->game.level + 2) % 9 : 2;
     if (!s->profile.music || !(s->audio_available & 1)) target = -1;
     if (target != run->track) {
@@ -451,7 +461,9 @@ static void bind_input(sr_session *s, int pad, int id) {
     }
     if (pad != s->device || id < 0 || s->cursor >= SR_BINDINGS) return;
     if (!pad && (id == SDL_SCANCODE_UNKNOWN || (id >= SDL_SCANCODE_F1 && id <= SDL_SCANCODE_F12) ||
-                 id == SDL_SCANCODE_HOME || id == SDL_SCANCODE_PAGEUP || id == SDL_SCANCODE_PAGEDOWN ||
+                 id == SDL_SCANCODE_M || id == SDL_SCANCODE_MINUS || id == SDL_SCANCODE_EQUALS ||
+                 id == SDL_SCANCODE_KP_PLUS || id == SDL_SCANCODE_KP_MINUS || id == SDL_SCANCODE_HOME ||
+                 id == SDL_SCANCODE_PAGEUP || id == SDL_SCANCODE_PAGEDOWN ||
                  !*SDL_GetScancodeName((SDL_Scancode)id))) {
         sr_session_message(s, "CHOOSE A DIFFERENT KEY");
         return;
@@ -474,7 +486,22 @@ static void keyboard(app *run, const SDL_KeyboardEvent *key) {
     if (s->screen == SR_DRIVE && s->game.mode == SR_MODE_PLAY)
         for (int i = 0; i < SR_BINDINGS; i++)
             if (input_id(s, 0, i) == (int)key->scancode) return;
-    if (key->repeat && key->key != SDLK_UP && key->key != SDLK_DOWN) return;
+    bool adjusting = s->screen == SR_SETTINGS && s->cursor == SR_SET_VOLUME;
+    switch (key->key) {
+    case SDLK_M:
+        if (!key->repeat) action(run, SR_MUTE);
+        return;
+    case SDLK_MINUS:
+    case SDLK_UNDERSCORE:
+    case SDLK_KP_MINUS: action(run, SR_QUIETER); return;
+    case SDLK_PLUS:
+    case SDLK_EQUALS:
+    case SDLK_KP_PLUS: action(run, SR_LOUDER); return;
+    default: break;
+    }
+    if (key->repeat && key->key != SDLK_UP && key->key != SDLK_DOWN &&
+        !(adjusting && (key->key == SDLK_LEFT || key->key == SDLK_RIGHT)))
+        return;
     switch (key->key) {
     case SDLK_ESCAPE: action(run, SR_BACK); break;
     case SDLK_RETURN:
@@ -557,7 +584,10 @@ static void events(app *run, bool image) {
             if (dialog) SDL_free(e.user.data1);
             break;
         }
-        case SDL_EVENT_WINDOW_FOCUS_LOST: action(run, SR_FOCUS_LOST); break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            run->volume_drag = false;
+            action(run, SR_FOCUS_LOST);
+            break;
         case SDL_EVENT_KEY_DOWN: keyboard(run, &e.key); break;
         case SDL_EVENT_GAMEPAD_ADDED:
             if (!run->pad) run->pad = SDL_OpenGamepad(e.gdevice.which);
@@ -583,6 +613,7 @@ static void events(app *run, bool image) {
             if (sign || abs(value) < 8000) run->axis[k] = sign;
             break;
         }
+        case SDL_EVENT_MOUSE_BUTTON_UP: run->volume_drag = false; break;
         case SDL_EVENT_MOUSE_MOTION:
         case SDL_EVENT_MOUSE_BUTTON_DOWN: {
             bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -595,10 +626,16 @@ static void events(app *run, bool image) {
                 break;
             }
             float x, y;
-            if (SDL_RenderCoordinatesFromWindow(run->v.ren, click ? e.button.x : e.motion.x,
-                                                click ? e.button.y : e.motion.y, &x, &y) &&
-                (!run->assets.nlevels || sr_ui_point(s, (int)x, (int)(y * 5 / 6))) && click)
-                action(run, SR_OK);
+            if (!SDL_RenderCoordinatesFromWindow(run->v.ren, click ? e.button.x : e.motion.x,
+                                                 click ? e.button.y : e.motion.y, &x, &y))
+                break;
+            int row = (int)(y * 5 / 6);
+            if (s->screen == SR_SETTINGS && (click || run->volume_drag) &&
+                sr_ui_volume_at(s, (int)x, row, run->volume_drag)) {
+                run->volume_drag = true;
+                break;
+            }
+            if ((!run->assets.nlevels || sr_ui_point(s, (int)x, row)) && click) action(run, SR_OK);
             break;
         }
         default: break;
@@ -669,8 +706,8 @@ static int play(app *run, const options *o) {
             if (!a->nlevels)
                 sr_ui_setup(&run->v.fb, run->error);
             else {
-                persist(run);
                 pump_audio(run);
+                persist(run);
                 if (previous != s->screen || frames % 12 == 0) update_title(run);
                 if (previous != s->screen) {
                     if (s->screen == SR_DRIVE)

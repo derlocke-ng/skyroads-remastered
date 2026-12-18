@@ -7,5 +7,6 @@ void sr_ui_setup(sr_fb *fb, const char *error);
 void sr_ui_draw(sr_fb *fb, const sr_assets *a, const sr_session *s);
 /* In 320x200 pixels. Selects the item under the pointer, returns 1 for a hit. */
 int sr_ui_point(sr_session *s, int x, int y);
+int sr_ui_volume_at(sr_session *s, int x, int y, int dragging);
 
 #endif

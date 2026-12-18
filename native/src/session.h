@@ -3,9 +3,11 @@
 
 #include "game.h"
 
-#define SR_HISTORY  (12 * SR_TICK_HZ)
-#define SR_SLOTS    3
-#define SR_BINDINGS 6 /* left, right, accelerate, brake, jump, rewind */
+#define SR_HISTORY        (12 * SR_TICK_HZ)
+#define SR_SLOTS          3
+#define SR_BINDINGS       6 /* left, right, accelerate, brake, jump, rewind */
+#define SR_DEFAULT_VOLUME 10
+#define SR_VOLUME_STEP    5
 
 enum sr_screen {
     SR_TITLE,
@@ -38,14 +40,30 @@ enum sr_action {
     SR_FULLSCREEN,
     SR_QUICKSAVE,
     SR_QUICKLOAD,
+    SR_MUTE,
+    SR_QUIETER,
+    SR_LOUDER,
     SR_FOCUS_LOST
 };
 enum { SR_SHARP, SR_SMOOTH, SR_SCALE3X, SR_FILTERS };
+enum sr_setting {
+    SR_SET_VOLUME,
+    SR_SET_FILTER,
+    SR_SET_INTEGER,
+    SR_SET_FULLSCREEN,
+    SR_SET_MUSIC,
+    SR_SET_EFFECTS,
+    SR_SET_REWIND,
+    SR_SET_CONTROLS,
+    SR_SET_BACK,
+    SR_SETTINGS_COUNT
+};
 
 typedef struct {
     u8 filter, integer, fullscreen, music, effects, rewind;
     u8 completed[30], last_slot;
     u16 keys[SR_BINDINGS], buttons[SR_BINDINGS]; /* platform ID + 1, zero uses the defaults */
+    u8 volume, muted;                            /* occupy the two alignment bytes before slot in v1 */
     sr_game slot[SR_SLOTS];                      /* mode 0 means empty */
 } sr_profile;
 
@@ -68,6 +86,7 @@ typedef struct {
     char names[SR_BINDINGS][2][13];
     int toast_ticks;
     const char *toast;
+    char volume_text[24];
     int backdrop, road_visible, dashboard;
 } sr_session;
 
@@ -76,7 +95,9 @@ void sr_session_start(sr_session *s, const sr_assets *a, int level, int mode);
 void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action);
 unsigned sr_session_tick(sr_session *s, const sr_assets *a, unsigned input, int rewind);
 int sr_session_choices(const sr_session *s);
+int sr_session_in_game(const sr_session *s);
 void sr_session_message(sr_session *s, const char *message);
+void sr_session_volume(sr_session *s, int percent);
 void sr_session_pack(const sr_session *s, const sr_assets *a, sr_savefile *out);
 int sr_session_unpack(sr_session *s, const sr_assets *a, const void *data, size_t size);
 int sr_session_import_cfg(sr_session *s, const u8 *data, size_t size);

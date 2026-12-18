@@ -30,6 +30,10 @@ static void test_menu(void) {
     CHECK(session.screen == SR_ROADS);
     press(SR_UP);
     CHECK(session.road == 30);
+    press(SR_OPTIONS);
+    CHECK(session.screen == SR_SETTINGS && !sr_session_in_game(&session));
+    press(SR_BACK);
+    CHECK(session.screen == SR_ROADS && session.road == 30 && sr_completed(&session) == 0);
     press(SR_LEFT);
     CHECK(session.road == 15);
     CHECK(sr_ui_point(&session, 222, 14) && session.road == 16);
@@ -53,6 +57,32 @@ static void test_menu(void) {
     press(SR_BACK);
     press(SR_OPTIONS);
     CHECK(session.screen == SR_SETTINGS);
+    CHECK(session.cursor == SR_SET_VOLUME && session.profile.volume == 10 && !session.profile.muted);
+    press(SR_LEFT);
+    CHECK(session.profile.volume == 5);
+    press(SR_LEFT);
+    press(SR_LEFT);
+    CHECK(session.profile.volume == 0);
+    press(SR_MUTE);
+    CHECK(session.profile.volume == 10 && !session.profile.muted);
+    press(SR_RIGHT);
+    press(SR_OK);
+    CHECK(session.profile.muted && session.profile.volume == 15);
+    sr_savefile settings;
+    sr_session_pack(&session, &assets, &settings);
+    sr_session_init(&session);
+    CHECK(sr_session_unpack(&session, &assets, &settings, sizeof settings));
+    CHECK(session.profile.muted && session.profile.volume == 15);
+    press(SR_MUTE);
+    CHECK(!session.profile.muted && session.profile.volume == 15);
+    press(SR_OPTIONS);
+    CHECK(sr_ui_volume_at(&session, 182, 50, 0) && session.profile.volume == 50);
+    CHECK(sr_ui_volume_at(&session, 280, 80, 1) && session.profile.volume == 100);
+    press(SR_LOUDER);
+    CHECK(session.profile.volume == 100);
+    press(SR_QUIETER);
+    CHECK(session.profile.volume == 95);
+    press(SR_DOWN);
     press(SR_RIGHT);
     CHECK(session.profile.filter == SR_SMOOTH);
     press(SR_LEFT);
@@ -66,14 +96,14 @@ static void test_menu(void) {
     press(SR_BACK);
     CHECK(session.screen == SR_TITLE);
     press(SR_OPTIONS);
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < SR_SET_CONTROLS; i++)
         press(SR_DOWN);
     press(SR_OK);
     CHECK(session.screen == SR_CONTROLS);
     press(SR_RIGHT);
     CHECK(session.device == 1);
     press(SR_BACK);
-    CHECK(session.screen == SR_SETTINGS && session.cursor == 6);
+    CHECK(session.screen == SR_SETTINGS && session.cursor == SR_SET_CONTROLS);
     press(SR_BACK);
     CHECK(session.screen == SR_TITLE);
 }

@@ -1,7 +1,11 @@
 #include "session.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
+
+/* Retain the original profile layout, including saves made before volume control. */
+_Static_assert(offsetof(sr_profile, slot) == 64, "save slot layout changed");
 
 static u32 hash_bytes(const void *p, size_t n) {
     const u8 *bytes = p;
@@ -17,7 +21,7 @@ static u32 road_hash(const sr_assets *a) {
 
 void sr_session_pack(const sr_session *s, const sr_assets *a, sr_savefile *out) {
     memset(out, 0, sizeof *out);
-    out->version = 0x53520001;
+    out->version = 0x53520002;
     out->roads = road_hash(a);
     out->profile = s->profile;
     out->checksum = hash_bytes(out, offsetof(sr_savefile, checksum));
@@ -28,10 +32,15 @@ int sr_session_unpack(sr_session *s, const sr_assets *a, const void *data, size_
     sr_savefile file;
     memcpy(&file, data, size);
     const sr_profile *p = &file.profile;
-    if (file.version != 0x53520001 || file.roads != road_hash(a) ||
+    if ((file.version != 0x53520001 && file.version != 0x53520002) || file.roads != road_hash(a) ||
         file.checksum != hash_bytes(data, offsetof(sr_savefile, checksum)) || p->last_slot >= SR_SLOTS ||
         p->filter >= SR_FILTERS)
         return 0;
+    if (file.version == 0x53520001) {
+        file.profile.volume = SR_DEFAULT_VOLUME;
+        file.profile.muted = 0;
+    }
+    if (p->volume > 100 || p->muted > 1) return 0;
     for (int i = 0; i < SR_SLOTS; i++) {
         const sr_game *g = &p->slot[i];
         if (!g->mode) continue;
@@ -72,6 +81,7 @@ void sr_session_init(sr_session *s) {
     s->road = 1;
     s->backdrop = s->road_visible = s->dashboard = 1;
     s->profile.effects = s->profile.rewind = 1;
+    s->profile.volume = SR_DEFAULT_VOLUME;
 #ifdef SR_MUSIC
     s->profile.music = 1;
 #endif
@@ -80,6 +90,28 @@ void sr_session_init(sr_session *s) {
 void sr_session_message(sr_session *s, const char *message) {
     s->toast = message;
     s->toast_ticks = SR_TICK_HZ * 2;
+}
+
+static void volume_changed(sr_session *s) {
+    s->dirty = 1;
+    if (s->screen == SR_SETTINGS) return;
+    snprintf(s->volume_text, sizeof s->volume_text, "VOLUME %u%%", (unsigned)s->profile.volume);
+    sr_session_message(s, s->profile.muted ? "MUTED" : s->volume_text);
+}
+
+void sr_session_volume(sr_session *s, int percent) {
+    s->profile.volume = (u8)(percent < 0 ? 0 : percent > 100 ? 100 : percent);
+    s->profile.muted = 0;
+    volume_changed(s);
+}
+
+static void mute(sr_session *s) {
+    if (!s->profile.volume)
+        sr_session_volume(s, SR_DEFAULT_VOLUME);
+    else {
+        s->profile.muted ^= 1;
+        volume_changed(s);
+    }
 }
 
 static void enter(sr_session *s, enum sr_screen screen, int cursor) {
@@ -111,12 +143,21 @@ void sr_session_start(sr_session *s, const sr_assets *a, int level, int mode) {
     resume(s);
 }
 
+/* Menus opened over a run keep its backdrop and music. */
+int sr_session_in_game(const sr_session *s) {
+    enum sr_screen screen = s->screen;
+    if (screen == SR_LOAD || screen == SR_SAVE || screen == SR_SETTINGS || screen == SR_CONTROLS ||
+        screen == SR_CONFIRM)
+        screen = s->parent;
+    return screen == SR_DRIVE || screen == SR_PAUSE || screen == SR_RESULT;
+}
+
 int sr_session_choices(const sr_session *s) {
     switch (s->screen) {
     case SR_TITLE: return 6;
     case SR_PAUSE: return 7;
     case SR_RESULT: return 3;
-    case SR_SETTINGS: return 8;
+    case SR_SETTINGS: return SR_SETTINGS_COUNT;
     case SR_CONTROLS: return SR_BINDINGS + 2;
     case SR_LOAD:
     case SR_SAVE: return SR_SLOTS + 1;
@@ -148,16 +189,17 @@ static void load(sr_session *s, int slot) {
 static void toggle(sr_session *s, int item, int delta) {
     sr_profile *p = &s->profile;
     switch (item) {
-    case 0: p->filter = (u8)((p->filter + SR_FILTERS + delta) % SR_FILTERS); break;
-    case 1: p->integer ^= 1; break;
-    case 2: p->fullscreen ^= 1; break;
-    case 3:
+    case SR_SET_VOLUME: sr_session_volume(s, (p->muted ? 0 : p->volume) + delta * SR_VOLUME_STEP); return;
+    case SR_SET_FILTER: p->filter = (u8)((p->filter + SR_FILTERS + delta) % SR_FILTERS); break;
+    case SR_SET_INTEGER: p->integer ^= 1; break;
+    case SR_SET_FULLSCREEN: p->fullscreen ^= 1; break;
+    case SR_SET_MUSIC:
         if (s->audio_available & 1) p->music ^= 1;
         break;
-    case 4:
+    case SR_SET_EFFECTS:
         if (s->audio_available & 2) p->effects ^= 1;
         break;
-    case 5:
+    case SR_SET_REWIND:
         p->rewind ^= 1;
         s->count = s->head = 0;
         break;
@@ -179,7 +221,7 @@ static void back(sr_session *s) {
         break;
     case SR_PAUSE: enter(s, SR_DRIVE, 0); break;
     case SR_CONFIRM: enter(s, SR_SAVE, s->pending_slot); break;
-    case SR_CONTROLS: enter(s, SR_SETTINGS, 6); break;
+    case SR_CONTROLS: enter(s, SR_SETTINGS, SR_SET_CONTROLS); break;
     default: enter(s, s->parent, s->parent_cursor); break;
     }
 }
@@ -241,10 +283,12 @@ static void choose(sr_session *s, const sr_assets *a) {
             load(s, n);
         break;
     case SR_SETTINGS:
-        if (n == 7)
+        if (n == SR_SET_BACK)
             back(s);
-        else if (n == 6)
+        else if (n == SR_SET_CONTROLS)
             enter(s, SR_CONTROLS, 0);
+        else if (n == SR_SET_VOLUME)
+            mute(s);
         else
             toggle(s, n, 1);
         break;
@@ -302,8 +346,8 @@ void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action)
     case SR_OPTIONS:
         if (s->screen == SR_SETTINGS)
             back(s);
-        else if (s->screen == SR_DRIVE || s->screen == SR_PAUSE || s->screen == SR_TITLE)
-            submenu(s, SR_SETTINGS, 0);
+        else if (driving || s->screen == SR_PAUSE || s->screen == SR_TITLE || s->screen == SR_ROADS)
+            submenu(s, SR_SETTINGS, SR_SET_VOLUME);
         break;
     case SR_RESTART:
         if (driving || s->screen == SR_PAUSE) sr_session_start(s, a, g->level, g->mode);
@@ -319,9 +363,12 @@ void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action)
                          driving && g->mode == SR_MODE_FLY ? SR_MODE_PLAY : SR_MODE_FLY);
         break;
     case SR_DEMO: sr_session_start(s, a, 0, SR_MODE_DEMO); break;
-    case SR_FILTER: toggle(s, 0, 1); break;
-    case SR_INTEGER: toggle(s, 1, 1); break;
-    case SR_FULLSCREEN: toggle(s, 2, 1); break;
+    case SR_FILTER: toggle(s, SR_SET_FILTER, 1); break;
+    case SR_INTEGER: toggle(s, SR_SET_INTEGER, 1); break;
+    case SR_FULLSCREEN: toggle(s, SR_SET_FULLSCREEN, 1); break;
+    case SR_MUTE: mute(s); break;
+    case SR_QUIETER: toggle(s, SR_SET_VOLUME, -1); break;
+    case SR_LOUDER: toggle(s, SR_SET_VOLUME, 1); break;
     case SR_QUICKSAVE:
         if (s->screen == SR_DRIVE && g->mode == SR_MODE_PLAY) {
             submenu(s, SR_SAVE, s->profile.last_slot);

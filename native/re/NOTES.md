@@ -164,6 +164,9 @@ writes to Nuked OPL3 in compatibility mode.
 ## Road selection and progress
 
 5180 lays out 30 roads down two columns of 15, using GOMENU's world names.
+All roads are selectable immediately. 529B clamps the selector to index 29,
+52E7–5321 move it by one or fifteen entries and Enter at 5337 accepts it
+without consulting the completion counters. 02CF loads that index plus one.
 5251 reads one counter per road from DS:451C and displays up to seven
 markers. 030E–0362 checks whether this is the last uncompleted road.
 039C increments the counter on success. 5737 and 578C read and write 66

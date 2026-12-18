@@ -19,7 +19,7 @@ game files. You can play without DOSBox, the DOS executable or an extraction ste
 3. Drop the **extracted DOS game folder** or its **ROADS.LZS** file onto the
    window. You can also press Enter to browse. Keep the rest of the game files
    together. Press Ctrl+O on the title screen to choose a different folder.
-4. Choose **Select Road**, pick a road with the arrows and press Enter.
+4. Choose **Select Road**, pick any of the 30 roads with the arrows and press Enter.
    Accelerate with Up and jump gaps with Space. Fly through the last tunnel
    to finish. Choose **Watch Demo** to see a complete run.
 
@@ -36,9 +36,15 @@ game files. You can play without DOSBox, the DOS executable or an extraction ste
 | Save or load | Esc, then Save Game or Load Game | Pause menu |
 | Quick save / load the selected slot | F5 / F9 | |
 | Open settings | F1 | Pause menu |
+| Mute / unmute | M | Volume in Settings, then A |
+| Adjust volume | − / + or drag the slider in Settings | Left / Right on Volume |
 | Cycle Sharp, Smooth and Scale3x | F4 | Settings |
 | Integer scaling / fullscreen | I / F11 | Settings |
 | Screenshot | F12 | |
+
+The game starts at **10% volume**. F1 opens Settings on the volume slider.
+Music and effects share the slider and each has a separate on/off switch.
+The game remembers both volume and mute across restarts.
 
 In **Settings → Controls**, press Left or Right to switch between keyboard
 and gamepad. Select an action and press its new key or button. Esc cancels.
