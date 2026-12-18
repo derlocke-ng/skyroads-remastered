@@ -10,8 +10,7 @@
  *   u16le offset[N]          relative to the end of the table
  *   per state: u16le vga_offset (y*320+x), u8 w, u8 h, u8 mask[w*h]
  *
- * mask 0 = transparent, 1 and 2 = two colours (dark / bright; the exact
- * palette indices come from the EXE and are not known yet).
+ * mask 0 = transparent, 1 and 2 = DAC 94 and 95 when lit (func_0F8C).
  *
  * N is not stored; it is recovered by finding the table length for which
  * the states tile the file exactly (10, 10 and 34 for the shipped files).

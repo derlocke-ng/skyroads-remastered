@@ -1,6 +1,6 @@
 #include "render.h"
+#include "sim.h"
 
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,7 +42,7 @@ void sr_fb_blit_sub(sr_fb *fb, const sr_image *img, int sx, int sy, int w, int h
             if (dx < 0 || dx >= SR_SCREEN_W || ix < 0 || ix >= img->w) continue;
             int v = img->pix[(size_t)iy * img->w + ix];
             if (v == transparent) continue;
-            fb->px[dy * SR_SCREEN_W + dx] = (u8)(palbase + v);
+            fb->px[dy * SR_SCREEN_W + dx] = (u8)(v ? palbase + v : 0);
         }
     }
 }
@@ -57,42 +57,6 @@ void sr_fb_fill_rect(sr_fb *fb, int x, int y, int w, int h, u8 c) {
     int y1 = y + h > SR_SCREEN_H ? SR_SCREEN_H : y + h;
     for (int j = y0; j < y1; j++)
         for (int i = x0; i < x1; i++) fb->px[j * SR_SCREEN_W + i] = c;
-}
-
-void sr_fb_fill_poly(sr_fb *fb, const int *xy, int n, u8 c, int clip_bottom) {
-    if (n < 3) return;
-    int ymin = xy[1], ymax = xy[1];
-    for (int i = 1; i < n; i++) {
-        if (xy[i * 2 + 1] < ymin) ymin = xy[i * 2 + 1];
-        if (xy[i * 2 + 1] > ymax) ymax = xy[i * 2 + 1];
-    }
-    if (ymin < 0) ymin = 0;
-    if (ymax >= clip_bottom) ymax = clip_bottom - 1;
-    if (ymax >= SR_SCREEN_H) ymax = SR_SCREEN_H - 1;
-    for (int y = ymin; y <= ymax; y++) {
-        int xl = SR_SCREEN_W, xr = -1;
-        for (int i = 0; i < n; i++) {
-            int x0 = xy[i * 2], y0 = xy[i * 2 + 1];
-            int x1 = xy[((i + 1) % n) * 2], y1 = xy[((i + 1) % n) * 2 + 1];
-            if (y0 == y1) {
-                if (y == y0) {
-                    if (x0 < xl) xl = x0;
-                    if (x1 < xl) xl = x1;
-                    if (x0 > xr) xr = x0;
-                    if (x1 > xr) xr = x1;
-                }
-                continue;
-            }
-            if (y < (y0 < y1 ? y0 : y1) || y > (y0 < y1 ? y1 : y0)) continue;
-            int x = x0 + (int)((long)(y - y0) * (x1 - x0) / (y1 - y0));
-            if (x < xl) xl = x;
-            if (x > xr) xr = x;
-        }
-        if (xr < xl) continue;
-        if (xl < 0) xl = 0;
-        if (xr >= SR_SCREEN_W) xr = SR_SCREEN_W - 1;
-        memset(fb->px + y * SR_SCREEN_W + xl, c, (size_t)(xr - xl + 1));
-    }
 }
 
 void sr_fb_draw_gauge(sr_fb *fb, const sr_gauge *g, int state, u8 c1, u8 c2) {
@@ -110,137 +74,198 @@ void sr_fb_draw_gauge(sr_fb *fb, const sr_gauge *g, int state, u8 c1, u8 c2) {
         }
 }
 
-/* ---- road ------------------------------------------------------------- */
+void sr_fb_blit_car(sr_fb *fb, const sr_image *cars, int frame, int x, int y) {
+    if (!cars || !cars->pix || frame < 0 || frame >= SR_CAR_FRAMES ||
+        (size_t)cars->w * cars->h < (size_t)(frame + 1) * SR_CAR_FRAME_W * SR_CAR_FRAME_H) return;
+    const u8 *src = cars->pix + (size_t)frame * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
+    for (int c = 0; c < SR_CAR_DRAW_W; c++)
+        for (int r = 0; r < SR_CAR_FRAME_H; r++) {
+            u8 v = src[c * SR_CAR_FRAME_H + r];
+            int dx = x + c, dy = y + r;
+            if (!v || dx < 0 || dx >= SR_SCREEN_W || dy < 0 || dy >= SR_SCREEN_H) continue;
+            fb->px[dy * SR_SCREEN_W + dx] = (u8)(SR_PALBASE_CARS + v);
+        }
+}
 
-/*
- * Stand-in projection. The original's screen geometry is baked into
- * TREKDAT.LZS; these constants were picked so the near row ends just above
- * the dashboard and the far row at the backdrop's horizon.
- */
-#define PROJ_FX 110.0
-#define PROJ_FY 92.0 /* FX / 1.2: mode 13h pixels are 1.2x taller than wide */
-#define PROJ_HORIZON 98.0
-#define PROJ_NEAR 0.55
-#define FLOOR_SLAB 0.18 /* thickness of the thin floor block */
-#define FULL_H 1.0
-#define HALF_H 0.5
+/* ---- road (func_2D1F and the per-tile routines at DS:0BAF) ------------- */
+
+/* DS:0352: list colour -> DAC index for the normal (left) and mirrored (right) filler. */
+static const u8 colour_map[74][2] = {
+    {0, 0},   {1, 1},   {2, 2},   {3, 3},   {4, 4},   {5, 5},   {6, 6},   {7, 7},   {8, 8},   {9, 9},   {10, 10},
+    {11, 11}, {12, 12}, {13, 13}, {14, 14}, {15, 15}, {16, 16}, {17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21},
+    {22, 22}, {23, 23}, {24, 24}, {25, 25}, {26, 26}, {27, 27}, {28, 28}, {29, 29}, {30, 30}, {31, 46}, {32, 47},
+    {33, 48}, {34, 49}, {35, 50}, {36, 51}, {37, 52}, {38, 53}, {39, 54}, {40, 55}, {41, 56}, {42, 57}, {43, 58},
+    {44, 59}, {45, 60}, {46, 0},  {47, 0},  {48, 0},  {49, 0},  {50, 0},  {51, 0},  {52, 0},  {53, 0},  {54, 0},
+    {55, 0},  {56, 0},  {57, 0},  {58, 0},  {59, 0},  {60, 0},  {61, 61}, {62, 62}, {63, 64}, {64, 0},  {65, 65},
+    {66, 66}, {67, 67}, {71, 70}, {70, 69}, {69, 68}, {68, 69}, {69, 70}, {70, 71}};
 
 typedef struct {
-    double cx, cy, cz;
-} view;
+    sr_fb *fb;
+    const sr_level *lv;
+    const sr_trekphase *ph;
+    int row;    /* tile row being drawn */
+    int col;    /* tile column being drawn */
+    int mirror; /* 0: func_3153, 1: func_3190 */
+    u16 tile, nbr, near;
+} roadctx;
 
-static int project(const view *v, double x, double y, double z, int *sx, int *sy) {
-    double dz = z - v->cz;
-    if (dz < PROJ_NEAR) return 0;
-    *sx = (int)floor(160.0 + PROJ_FX * (x - v->cx) / dz + 0.5);
-    *sy = (int)floor(PROJ_HORIZON - PROJ_FY * (y - v->cy) / dz + 0.5);
-    return 1;
+static u16 tile_at(const sr_level *lv, int row, int col) {
+    if (row < 0 || row >= lv->rows || col < 0 || col >= SR_ROAD_W) return 0;
+    return lv->tile[row][col];
 }
 
-int sr_project(const sr_camera *cam, double x, double y, double z, int *sx, int *sy) {
-    view v = {cam->x / 65536.0, cam->y / 65536.0, cam->z / 65536.0};
-    return project(&v, x, y, z, sx, sy);
-}
-
-static void quad(sr_fb *fb, const view *v, const double p[4][3], u8 c) {
-    int xy[8];
-    for (int i = 0; i < 4; i++)
-        if (!project(v, p[i][0], p[i][1], p[i][2], &xy[i * 2], &xy[i * 2 + 1])) return;
-    sr_fb_fill_poly(fb, xy, 4, c, SR_DASH_Y);
-}
-
-/* Axis-aligned box [x0,x1] x [y0,y1] x [z0,z1] with per-face colours (0 = skip). */
-static void box(sr_fb *fb, const view *v, double x0, double x1, double y0, double y1, double z0, double z1, u8 top,
-                u8 front, u8 left, u8 right) {
-    if (z1 - v->cz < PROJ_NEAR) return;
-    if (z0 - v->cz < PROJ_NEAR) z0 = v->cz + PROJ_NEAR;
-    double p[4][3];
-    if (top && v->cy > y1) {
-        double q[4][3] = {{x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1}};
-        memcpy(p, q, sizeof p);
-        quad(fb, v, p, top);
-    }
-    if (right && v->cx > x1) {
-        double q[4][3] = {{x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}};
-        memcpy(p, q, sizeof p);
-        quad(fb, v, p, right);
-    }
-    if (left && v->cx < x0) {
-        double q[4][3] = {{x0, y0, z0}, {x0, y1, z0}, {x0, y1, z1}, {x0, y0, z1}};
-        memcpy(p, q, sizeof p);
-        quad(fb, v, p, left);
-    }
-    if (front) {
-        double q[4][3] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0}};
-        memcpy(p, q, sizeof p);
-        quad(fb, v, p, front);
+/* func_3153 / func_3190: one list, colour taken from the list (possibly patched). */
+static void fill(roadctx *c, int li, int colour) {
+    const sr_treklist *l = &c->ph->list[li];
+    if (colour < 0) colour = l->colour;
+    u8 dac = colour_map[colour > 73 ? 0 : colour][c->mirror];
+    int y = SR_ROAD_Y + l->base / SR_SCREEN_W;
+    int bx = l->base % SR_SCREEN_W;
+    const u8 *sp = c->ph->spans + (size_t)l->first * 2;
+    for (int i = 0; i < l->count; i++, y++, sp += 2) {
+        int left = sp[0], count = sp[1];
+        if (y < 0 || y >= SR_WORLD_H) continue;
+        int x0 = c->mirror ? bx + left - count : bx - left;
+        int x1 = x0 + count; /* exclusive */
+        if (x0 < 0) x0 = 0;
+        if (x1 > SR_SCREEN_W) x1 = SR_SCREEN_W;
+        if (x1 > x0) memset(c->fb->px + y * SR_SCREEN_W + x0, dac, (size_t)(x1 - x0));
     }
 }
 
-static u8 col(int palbase, int entry1) { return (u8)(palbase + entry1 - 1); }
-
-static void draw_tile(sr_fb *fb, const view *v, u16 t, int c, int r, int palbase) {
-    double x0 = c, x1 = c + 1, z0 = r, z1 = r + 1;
-    int bottom = SR_TILE_BOTTOM(t), topc = SR_TILE_TOP(t);
-
-    if (bottom) {
-        box(fb, v, x0, x1, -FLOOR_SLAB, 0.0, z0, z1, col(palbase, SR_PAL_FLOOR_TOP + bottom - 1),
-            col(palbase, SR_PAL_FLOOR_FRONT + bottom - 1), col(palbase, SR_PAL_FLOOR_LEFT + bottom - 1),
-            col(palbase, SR_PAL_FLOOR_RIGHT + bottom - 1));
-    }
-
-    int full = t & SR_TILE_FULL, half = t & SR_TILE_HALF, tunnel = t & SR_TILE_TUNNEL;
-    if (!(full || half || tunnel)) return;
-
-    u8 ctop, cfront, cleft, cright;
-    if (topc) {
-        ctop = col(palbase, SR_PAL_FLOOR_TOP + topc - 1);
-        cfront = col(palbase, SR_PAL_FLOOR_FRONT + topc - 1);
-        cleft = col(palbase, SR_PAL_FLOOR_LEFT + topc - 1);
-        cright = col(palbase, SR_PAL_FLOOR_RIGHT + topc - 1);
-    } else {
-        ctop = col(palbase, SR_PAL_TOP_TOP);
-        cfront = col(palbase, SR_PAL_TOP_FRONT);
-        cleft = col(palbase, SR_PAL_TOP_LEFT);
-        cright = col(palbase, SR_PAL_TOP_RIGHT);
-    }
-
-    if (tunnel && !(full || half)) {
-        /* round pipe: drawn as a box in the pipe colours with a hole in the front face */
-        box(fb, v, x0, x1, 0.0, FULL_H, z0, z1, col(palbase, SR_PAL_PIPE_TOP), col(palbase, SR_PAL_PIPE_FRONT),
-            col(palbase, SR_PAL_PIPE_SIDE), col(palbase, SR_PAL_PIPE_SIDE));
-        box(fb, v, x0 + 0.12, x1 - 0.12, 0.0, FULL_H - 0.12, z0, z0, 0, col(palbase, SR_PAL_PIPE_INSIDE), 0, 0);
-        return;
-    }
-
-    double h = full ? FULL_H : HALF_H;
-    box(fb, v, x0, x1, 0.0, h, z0, z1, ctop, cfront, cleft, cright);
-    if (tunnel) {
-        /* flat-topped pipe: block with an inside */
-        box(fb, v, x0 + 0.12, x1 - 0.12, 0.0, h - 0.12, z0, z0, 0, col(palbase, SR_PAL_TOP_INSIDE), 0, 0);
-    }
+/* func_2E6C: floor top, the side toward the road centre, the front. */
+static void draw_floor(roadctx *c, const u16 *e) {
+    int nib = c->tile & 0xF;
+    if (!nib) return;
+    int k = e[0];
+    fill(c, k++, nib);
+    if ((c->nbr & 0xF) == 0) fill(c, k, nib + 0x1E);
+    k++;
+    if ((c->near & 0xF) == 0) fill(c, k, nib + 0xF);
 }
 
-void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_camera *cam, int palbase) {
-    view v = {cam->x / 65536.0, cam->y / 65536.0, cam->z / 65536.0};
-    int first = (int)floor(v.cz);
-    if (first < 0) first = 0;
-    int last = first + SR_VIEW_ROWS;
-    if (last > lv->rows) last = lv->rows;
-    int camcol = (int)floor(v.cx);
+static int top_colour(u16 tile) {
+    int t = (tile >> 4) & 0xF;
+    return t ? t : 0x3D;
+}
 
-    for (int r = last - 1; r >= first; r--) {
-        /* outer columns first so the faces that look toward the camera stay on top */
-        int order[SR_ROAD_W], n = 0;
-        for (int d = SR_ROAD_W; d >= 0; d--) {
-            int l = camcol - d, rr = camcol + d;
-            if (l >= 0 && l < SR_ROAD_W) order[n++] = l;
-            if (d && rr >= 0 && rr < SR_ROAD_W) order[n++] = rr;
+static void draw_tile(roadctx *c, const u16 *e) {
+    int nearhi = c->near >> 8, nbrhi = c->nbr >> 8;
+    int k;
+    switch ((c->tile >> 8) & 0xF) {
+    case 0: draw_floor(c, e); break;
+    case 1: /* func_3059: round pipe */
+        draw_floor(c, e);
+        if (nearhi < 1) fill(c, e[1], 0x43);
+        k = e[4];
+        for (int i = 0; i < 6; i++) fill(c, k++, -1);
+        if (nearhi < 1) {
+            fill(c, k++, -1);
+            fill(c, k, -1);
         }
-        for (int i = 0; i < n; i++) {
-            int c = order[i];
-            u16 t = lv->tile[r][c];
-            if (t) draw_tile(fb, &v, t, c, r, palbase);
+        break;
+    case 2: /* func_2EBB: half block */
+        draw_floor(c, e);
+        if (nearhi < 2) fill(c, e[3], -1);
+        k = e[2];
+        fill(c, k++, top_colour(c->tile));
+        if (nbrhi < 2) fill(c, k, -1);
+        break;
+    case 3: /* func_2EFD: half block with a pipe through it */
+        draw_floor(c, e);
+        if (nearhi < 2) fill(c, e[1], 0x41);
+        k = e[2];
+        fill(c, k++, top_colour(c->tile));
+        if (nbrhi < 2) fill(c, k, -1);
+        if (nearhi < 2) {
+            k = e[3] + 1;
+            fill(c, k++, -1);
+            fill(c, k, -1);
+        }
+        break;
+    case 4: /* func_2F58: full block */
+        draw_floor(c, e);
+        if (nearhi < 2) fill(c, e[3], -1);
+        k = e[2] + 1;
+        if (nbrhi < 2) fill(c, k, -1);
+        k = e[5];
+        fill(c, k++, top_colour(c->tile));
+        if (nbrhi < 4) fill(c, k, -1);
+        k++;
+        if (nearhi < 4) fill(c, k, -1);
+        break;
+    case 5: /* func_2FCC: full block with a pipe through it */
+        draw_floor(c, e);
+        if (nearhi < 2) fill(c, e[1], 0x41);
+        k = e[2] + 1;
+        if (nbrhi < 2) fill(c, k, -1);
+        if (nearhi < 2) {
+            k = e[3] + 1;
+            fill(c, k++, -1);
+            fill(c, k, -1);
+        }
+        k = e[5];
+        fill(c, k++, top_colour(c->tile));
+        if (nbrhi < 4) fill(c, k, -1);
+        k++;
+        if (nearhi < 4) fill(c, k, -1);
+        break;
+    default: break; /* func_3AC9: ret */
+    }
+}
+
+/* One table row (4 column slots) in both passes: columns 0-3 left-to-right
+ * with the normal filler, then 6-3 with the mirrored one. */
+static void draw_row(roadctx *c, int entry0) {
+    for (int pass = 0; pass < 2; pass++) {
+        c->mirror = pass;
+        for (int k = 0; k < 4; k++) {
+            int col = pass ? 6 - k : k;
+            c->col = col;
+            c->tile = tile_at(c->lv, c->row, col);
+            c->nbr = tile_at(c->lv, c->row, pass ? col - 1 : col + 1);
+            c->near = tile_at(c->lv, c->row - 1, col);
+            draw_tile(c, c->ph->entry[entry0 + k]);
+        }
+    }
+}
+
+/* func_33FD shades floor and block tops. Project the player's own sprite
+ * into the nine-row footprint, since the DOS shadow masks live in the EXE. */
+static void draw_shadow(sr_fb *fb, const sr_scene *s, const sr_image *cars) {
+    if (s->shadow < 0 || s->shadow >= 25 || s->ship_frame < 0 || s->ship_frame >= SR_CAR_FRAMES ||
+        !cars || !cars->pix || cars->w * cars->h < SR_CAR_FRAMES * SR_CAR_FRAME_W * SR_CAR_FRAME_H) return;
+    const u8 *src = cars->pix + s->ship_frame * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
+    int scale = 5 - s->shadow / 5;
+    for (int i = 0; i < SR_CAR_DRAW_W; i++) {
+        int x = s->ship_x + 14 + (i - 14) * scale / 5;
+        if (x < 0 || x >= SR_SCREEN_W) continue;
+        for (int j = 0; j < SR_CAR_FRAME_H; j++) {
+            if (!src[i * SR_CAR_FRAME_H + j]) continue;
+            int y = s->ship_y + 20 + s->shadow + (j - 15) * scale / 10;
+            if (y < 0 || y >= SR_WORLD_H) continue;
+            u8 *p = &fb->px[y * SR_SCREEN_W + x];
+            if (*p == 61) *p = 64;
+            else if (*p > 0 && *p < 16) *p += 45;
+        }
+    }
+}
+
+void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_trekdat *trek, const sr_scene *s, const sr_image *cars) {
+    if (!trek->loaded || s->z < 0) return;
+    u32 z8 = (u32)s->z >> 13;
+    int ship_row = (int)(z8 >> 3);
+    roadctx c = {fb, lv, &trek->phase[z8 & 7], 0, 0, 0, 0, 0, 0};
+    for (int r = 0; r < SR_TREK_ROWS; r++) {
+        c.row = ship_row + 7 - r;
+        if (r == 7) {
+            /* the ship's own row: the part behind the ship, the sprite, the part in front */
+            draw_row(&c, 44);
+            draw_shadow(fb, s, cars);
+            if (s->ship_frame >= 0) sr_fb_blit_car(fb, cars, s->ship_frame, s->ship_x, s->ship_y);
+            draw_row(&c, 48);
+        } else {
+            draw_row(&c, r * 4);
         }
     }
 }
@@ -256,28 +281,69 @@ void sr_scene_palette(sr_fb *fb, const sr_assets *a, int level) {
     sr_fb_set_image_pal(fb, SR_PALBASE_CARS, sr_imageset_first(&a->cars));
 }
 
+/* The glass in DASHBRD already contains unlit segmented digits and IDLE.
+ * Paint only the lit strokes and the changing status panel. */
+static void instruments(sr_fb *fb, const sr_level *lv, const sr_scene *s) {
+    static const u8 digits[] = {0x3f, 6, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 7, 0x7f, 0x6f};
+    int g = sr_gravity_display(lv);
+    for (int x = 111; g > 0 && x >= 96; x -= 5, g /= 10) {
+        int mask = digits[g % 10];
+        for (int i = 0; i < 7; i++) {
+            if (!(mask & (1 << i))) continue;
+            static const u8 dx[] = {0, 3, 3, 0, 0, 0, 0}, dy[] = {0, 0, 2, 4, 2, 0, 2};
+            int bar = i == 0 || i == 3 || i == 6;
+            sr_fb_fill_rect(fb, x + dx[i], 156 + dy[i], bar ? 4 : 1, bar ? 1 : 3, 0);
+        }
+    }
+    if (s->assist) {
+        /* 26x5 LCD reads IN USE when Jump-O-Master intervenes. */
+        static const u8 strokes[5][5] = {{8,8,8,8,8},{14,9,9,9,9},{9,9,9,9,15},{15,8,15,1,15},{15,8,14,8,15}};
+        static const int dx[] = {0, 2, 12, 17, 22};
+        sr_fb_fill_rect(fb, 203, 156, 26, 5, 98);
+        for (int i = 0; i < 5; i++)
+            for (int y = 0; y < 5; y++)
+                for (int x = 0; x < 4; x++)
+                    if (strokes[i][y] & (8 >> x)) fb->px[(156 + y) * 320 + 203 + dx[i] + x] = 0;
+    }
+    /* func_1218: fill the vertical run through y=143 inside each progress column. */
+    int step = ((lv->rows - 3) * 65536) / 30;
+    int progress = step > 0 && s->z > (3 << 16) ? (s->z - (3 << 16)) / step : 0;
+    for (int x = 42; x < 71 && x - 42 < progress; x++) {
+        u8 colour = fb->px[143 * 320 + x];
+        int y = 143;
+        while (y > SR_DASH_Y && fb->px[(y - 1) * 320 + x] == colour) y--;
+        for (; y < 200 && fb->px[y * 320 + x] == colour; y++) fb->px[y * 320 + x] = 96;
+    }
+    if (s->warning == SR_STATE_NO_FUEL || s->warning == SR_STATE_NO_OXYGEN) {
+        int fuel = s->warning == SR_STATE_NO_FUEL;
+        int pos = fuel ? 169 * 320 + 155 : 161 * 320 + 160;
+        for (int y = 0; y < (fuel ? 5 : 7); y++)
+            for (int x = 0; x < (fuel ? 16 : 7); x++) {
+                u8 *p = &fb->px[pos + y * 320 + x];
+                if (*p == 99 || *p == 100) *p = (u8)(199 - *p);
+            }
+    }
+}
+
 void sr_render_scene(sr_fb *fb, const sr_assets *a, const sr_scene *s) {
-    sr_fb_clear(fb, SR_PALBASE_LEVEL); /* level entry 1 is always black */
+    sr_fb_clear(fb, 0);
 
     if (s->show_backdrop) {
         const sr_image *bg = sr_imageset_first(&a->world[sr_level_world(s->level)]);
         sr_fb_blit(fb, bg, 0, 0, SR_PALBASE_WORLD, -1);
     }
+    const sr_image *cars = sr_imageset_first(&a->cars);
     if (s->show_road && s->level >= 0 && s->level < a->nlevels)
-        sr_render_road(fb, &a->level[s->level], &s->cam, SR_PALBASE_LEVEL);
+        sr_render_road(fb, &a->level[s->level], &a->trekdat, s, cars);
+    else if (s->ship_frame >= 0)
+        sr_fb_blit_car(fb, cars, s->ship_frame, s->ship_x, s->ship_y);
 
-    if (s->ship_frame >= 0) {
-        const sr_image *cars = sr_imageset_first(&a->cars);
-        sr_fb_blit_sub(fb, cars, 0, s->ship_frame * SR_CAR_FRAME_H, SR_CAR_FRAME_W, SR_CAR_FRAME_H, s->ship_x,
-                       s->ship_y, SR_PALBASE_CARS, 0);
-    }
-
-    if (s->show_dash) {
-        sr_fb_blit(fb, sr_imageset_first(&a->dashboard), 0, SR_DASH_Y, SR_PALBASE_DASH, -1);
-        /* needle colours: unknown until read from the EXE; dark/bright dashboard entries for now */
-        u8 dark = SR_PALBASE_DASH + 1, bright = SR_PALBASE_DASH + 49;
-        if (s->fuel_state >= 0) sr_fb_draw_gauge(fb, &a->fuel, s->fuel_state, dark, bright);
-        if (s->oxy_state >= 0) sr_fb_draw_gauge(fb, &a->oxygen, s->oxy_state, dark, bright);
-        if (s->speed_state >= 0) sr_fb_draw_gauge(fb, &a->speed, s->speed_state, dark, bright);
+    if (s->show_dash && s->level >= 0 && s->level < a->nlevels) {
+        sr_fb_blit(fb, sr_imageset_first(&a->dashboard), 0, SR_DASH_Y, SR_PALBASE_DASH, 0);
+        /* Each entry is one additional segment, not a whole needle (func_12F8). */
+        for (int i = 0; i <= s->fuel_state; i++) sr_fb_draw_gauge(fb, &a->fuel, i, 94, 95);
+        for (int i = 0; i <= s->oxy_state; i++) sr_fb_draw_gauge(fb, &a->oxygen, i, 94, 95);
+        for (int i = 0; i <= s->speed_state; i++) sr_fb_draw_gauge(fb, &a->speed, i, 94, 95);
+        instruments(fb, &a->level[s->level], s);
     }
 }

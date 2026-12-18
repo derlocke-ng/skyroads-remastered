@@ -64,8 +64,8 @@ int main(int argc, char **argv) {
         list_set("ANIM.LZS", &a.anim);
         if (a.logo.pix) printf("  LOGO.PCX       %dx%d\n", a.logo.w, a.logo.h);
         printf("  gauges: fuel %d states, oxygen %d, speed %d\n", a.fuel.n, a.oxygen.n, a.speed.n);
-        printf("  SFX.SND %zu B, INTRO.SND %zu B, DEMO.REC %zu ticks, MUZAX.LZS %zu B, TREKDAT %zu B decompressed\n",
-               a.sfx_len, a.intro_snd_len, a.demo_len, a.muzax_len, a.trekdat_len);
+        printf("  SFX.SND %zu B, INTRO.SND %zu B, DEMO.REC %zu bytes, MUZAX.LZS %zu B, TREKDAT %s\n", a.sfx_len,
+               a.intro_snd_len, a.demo_len, a.muzax_len, a.trekdat.loaded ? "8 phases" : "not loaded");
         sr_assets_close(&a);
         return 0;
     }

@@ -86,14 +86,7 @@ int sr_assets_open(sr_assets *a, const char *dir) {
 
     size_t tlen;
     u8 *t = load_raw(a, "TREKDAT.LZS", &tlen);
-    if (t && tlen > 4) {
-        /* u16le decompressed size, u16le unknown (18072), then the LZSS stream */
-        size_t want = rd16le(t);
-        a->trekdat = malloc(want ? want : 1);
-        if (!a->trekdat) sr_die("out of memory");
-        a->trekdat_len = sr_lzss_decompress(t + 4, tlen - 4, a->trekdat, want);
-        if (a->trekdat_len != want) sr_warn("TREKDAT.LZS: decompressed %zu of %zu bytes", a->trekdat_len, want);
-    }
+    if (t) sr_trekdat_load(&a->trekdat, t, tlen);
     free(t);
     return 1;
 }
@@ -116,6 +109,6 @@ void sr_assets_close(sr_assets *a) {
     free(a->intro_snd);
     free(a->demo);
     free(a->muzax);
-    free(a->trekdat);
+    sr_trekdat_free(&a->trekdat);
     memset(a, 0, sizeof *a);
 }

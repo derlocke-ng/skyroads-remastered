@@ -5,8 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *world_names[10] = {"Red Heat", "Electra",   "Desert",     "Oasis",     "Corkscrew",
-                                      "Magnetic", "Dragonfly", "Firestorm",  "Mystery",   "Tundra"};
+/* GOMENU.LZS, down the left column first (func_5180). */
+static const char *world_names[10] = {"Red Heat", "Into the Sun", "Blue Planet", "Satellite", "Misty",
+                                      "Asteroid Belt", "Crab Nebula", "Over the Base", "The Earth", "Druidia"};
 
 int sr_roads_load(const char *path, sr_level *levels, int max) {
     size_t len;
@@ -18,6 +19,10 @@ int sr_roads_load(const char *path, sr_level *levels, int max) {
     }
 
     size_t first = rd16le(d);
+    if (first > len || first % 4) {
+        free(d);
+        return 0;
+    }
     int n = (int)(first / 4);
     if (n > max) n = max;
 
@@ -27,9 +32,10 @@ int sr_roads_load(const char *path, sr_level *levels, int max) {
         size_t off = rd16le(d + (size_t)i * 4);
         lv->decompressed_size = rd16le(d + (size_t)i * 4 + 2);
         size_t end = (i + 1 < n) ? rd16le(d + (size_t)(i + 1) * 4) : len;
-        if (off + 6 + SR_PAL_COUNT * 3 > len || end > len || end < off) {
+        if (off + 6 + SR_PAL_COUNT * 3 > end || end > len) {
             sr_warn("ROADS.LZS: level %d header out of range", i);
-            continue;
+            free(d);
+            return 0;
         }
         lv->gravity_raw = rd16le(d + off);
         lv->fuel = rd16le(d + off + 2);
@@ -60,7 +66,7 @@ int sr_roads_load(const char *path, sr_level *levels, int max) {
 const char *sr_world_name(int world) { return (world >= 0 && world < 10) ? world_names[world] : "?"; }
 
 int sr_level_world(int index) {
-    if (index <= 0) return 7; /* demo road has the Firestorm R1 layout; background not verified */
+    if (index <= 0) return 0; /* 0277: demo calls func_5387 with WORLD0 */
     return (index - 1) / 3;
 }
 

@@ -81,5 +81,6 @@ sr_input sr_demo_input(const u8 *demo, size_t len, i32 z);
 /* Exposed for tools/tests */
 u16 sr_sim_tile(const sr_level *lv, i32 z, u16 x); /* func_04C0 */
 int sr_sim_blocked(const sr_level *lv, i32 z, u16 x, u16 y); /* func_1732 */
+int sr_sim_inside_pipe(const sr_level *lv, i32 z, u16 x, u16 y); /* func_0533 */
 
 #endif

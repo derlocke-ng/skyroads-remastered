@@ -2,7 +2,7 @@
  * SkyRoads — SDL3 front-end. The only file that touches SDL.
  *
  *   skyroads <gamedir> [--level N] [--play|--demo] [--image FILE[:REC]] [--scale N]
- *            [--shot out.bmp] [--cam X,Y,Z] [--frames N] [--list]
+ *            [--shot out.bmp] [--at ROW] [--frames N] [--list]
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -26,8 +26,8 @@ typedef struct {
     const char *shot;
     int frames;
     int list;
-    int have_cam;
-    double cam[3];
+    double at;
+    int have_at;
 } options;
 
 static void usage(void) {
@@ -36,7 +36,7 @@ static void usage(void) {
           "  --play           start in play mode (F2 toggles play / free camera)\n"
           "  --demo           replay DEMO.REC on the demo road\n"
           "  --image FILE[:R] show record R of an .LZS image file (or LOGO.PCX) full screen\n"
-          "  --cam X,Y,Z      camera position (tiles across, blocks up, rows along)\n"
+          "  --at ROW         viewer: look from this row (fractions allowed)\n"
           "  --frames N       render N frames then quit (with --shot: save the last one)\n"
           "  --shot FILE.bmp  write a screenshot\n"
           "  --scale N        initial window scale (default 3)\n"
@@ -67,8 +67,9 @@ static int parse_args(int argc, char **argv, options *o) {
         } else if (!strcmp(a, "--scale") && i + 1 < argc) o->scale = atoi(argv[++i]);
         else if (!strcmp(a, "--shot") && i + 1 < argc) o->shot = argv[++i];
         else if (!strcmp(a, "--frames") && i + 1 < argc) o->frames = atoi(argv[++i]);
-        else if (!strcmp(a, "--cam") && i + 1 < argc) {
-            o->have_cam = sscanf(argv[++i], "%lf,%lf,%lf", &o->cam[0], &o->cam[1], &o->cam[2]) == 3;
+        else if (!strcmp(a, "--at") && i + 1 < argc) {
+            o->at = atof(argv[++i]);
+            o->have_at = 1;
         } else if (!strcmp(a, "--list")) o->list = 1;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
             usage();
@@ -169,9 +170,9 @@ static void update_title(video *v, const sr_assets *a, const sr_game *g) {
     char t[200];
     const sr_level *lv = &a->level[g->level];
     if (g->mode == SR_MODE_FLY)
-        snprintf(t, sizeof t, "SkyRoads — %d %s  (%d rows, gravity %d, fuel %d, O2 %d)  cam %.2f,%.2f,%.2f",
-                 g->level, sr_level_name(g->level), lv->rows, sr_gravity_display(lv), lv->fuel, lv->oxygen,
-                 g->cam.x / 65536.0, g->cam.y / 65536.0, g->cam.z / 65536.0);
+        snprintf(t, sizeof t, "SkyRoads — %d %s  (%d rows, gravity %d, fuel %d, O2 %d)  row %.3f", g->level,
+                 sr_level_name(g->level), lv->rows, sr_gravity_display(lv), lv->fuel, lv->oxygen,
+                 g->view_z / 65536.0);
     else
         snprintf(t, sizeof t, "SkyRoads — %d %s  %s  row %.2f/%d  x %04x y %04x  speed %d  fuel %u  O2 %u  %s",
                  g->level, sr_level_name(g->level), g->mode == SR_MODE_DEMO ? "demo" : "play",
@@ -256,11 +257,7 @@ int main(int argc, char **argv) {
     if (level < 0 || level >= assets.nlevels) level = 0;
     sr_game game;
     sr_game_start(&game, &assets.level[level], level, opt.mode);
-    if (opt.have_cam) {
-        game.cam.x = SR_FIX(opt.cam[0]);
-        game.cam.y = SR_FIX(opt.cam[1]);
-        game.cam.z = SR_FIX(opt.cam[2]);
-    }
+    if (opt.have_at) game.view_z = (i32)(opt.at * 65536);
     sr_scene_palette(&vid.fb, &assets, level);
     update_title(&vid, &assets, &game);
 
@@ -326,8 +323,6 @@ int main(int argc, char **argv) {
             if (keys[SDL_SCANCODE_DOWN] || keys[SDL_SCANCODE_S]) in |= SR_IN_DOWN;
             if (keys[SDL_SCANCODE_SPACE]) in |= SR_IN_JUMP;
             if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) in |= SR_IN_FAST;
-            if (keys[SDL_SCANCODE_Q] || keys[SDL_SCANCODE_R]) in |= SR_IN_RISE;
-            if (keys[SDL_SCANCODE_E] || keys[SDL_SCANCODE_F]) in |= SR_IN_SINK;
             sr_game_tick(&game, &assets.level[level], &assets, in);
         }
 

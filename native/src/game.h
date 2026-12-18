@@ -10,7 +10,7 @@
  * snapshotted for rewind / save-anywhere and hashed for lockstep.
  *
  * The ship physics (sim.c) is ported from SKYROADS.EXE and runs at the
- * original 36 Hz tick. The free camera is the viewer's own.
+ * original 36 Hz tick. "Fly" mode just scrubs the view along the road.
  */
 
 enum {
@@ -21,8 +21,6 @@ enum {
     SR_IN_JUMP = 1 << 4,
     /* viewer only */
     SR_IN_FAST = 1 << 8,
-    SR_IN_RISE = 1 << 9,
-    SR_IN_SINK = 1 << 10,
 };
 
 /* func_3ACC: PIT channel 0 reloaded with 0x19E4 -> 180 Hz; the handler bumps
@@ -36,7 +34,7 @@ typedef struct {
     int level;
     int mode;
     u32 tick;
-    sr_camera cam;
+    i32 view_z; /* fly mode: 16.16 rows */
     sr_ship ship;
     int over;     /* play/demo: the run has ended (ship.state / ship.finished say how) */
     u32 sfx_mask; /* SFX triggered by the last tick */

@@ -11,6 +11,8 @@ endif()
 
 option(SKYROADS_SYSTEM_SDL "Use an installed SDL3 instead of building it" OFF)
 option(SKYROADS_PREFER_STATIC_SDL "With a system SDL3, link SDL3::SDL3-static when available" ON)
+option(SKYROADS_MUSIC "Play MUZAX.LZS through Nuked OPL3" ON)
+include(FetchContent)
 
 if(SKYROADS_SYSTEM_SDL)
   find_package(SDL3 CONFIG REQUIRED)
@@ -22,7 +24,6 @@ if(SKYROADS_SYSTEM_SDL)
 else()
   # Build SDL3 statically so the resulting binary runs on machines without
   # SDL installed (e.g. built in the devcontainer, run on the host).
-  include(FetchContent)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -50,12 +51,27 @@ add_library(srcore STATIC
   src/pcx.c
   src/roads.c
   src/gauge.c
+  src/trekdat.c
   src/assets.c
   src/render.c
   src/sim.c
   src/game.c
+  src/audio.c
 )
 target_include_directories(srcore PUBLIC src)
+
+if(SKYROADS_MUSIC)
+  FetchContent_Declare(nuked_opl3
+    URL https://codeload.github.com/nukeykt/Nuked-OPL3/tar.gz/267ec689abd2792469698a85bec1ebb4d57254ce
+    URL_HASH SHA256=0718015e55df5be039a6539c49dc2cbe60285009a4c165ed6cdbb220973f295f7
+  )
+  FetchContent_MakeAvailable(nuked_opl3)
+  add_library(opl3 STATIC ${nuked_opl3_SOURCE_DIR}/opl3.c)
+  target_include_directories(opl3 PUBLIC ${nuked_opl3_SOURCE_DIR})
+  target_compile_definitions(srcore PUBLIC SR_MUSIC)
+  target_link_libraries(srcore PRIVATE opl3)
+  configure_file(${nuked_opl3_SOURCE_DIR}/LICENSE LICENSE-Nuked-OPL3.txt COPYONLY)
+endif()
 
 add_executable(skyroads src/main.c)
 target_link_libraries(skyroads PRIVATE srcore skyroads_sdl)

@@ -2,46 +2,26 @@
 
 #include <string.h>
 
-/* Free-camera start: behind row 0, one block up. The ship itself starts at z = 3.0. */
-#define START_X SR_FIX(3.5)
-#define START_Y SR_FIX(1.0)
-#define START_Z SR_FIX(-2.5)
-
-#define FLY_STEP SR_FIX(0.06)
-#define FLY_FAST SR_FIX(0.25)
-#define FLY_STRAFE SR_FIX(0.05)
-#define FLY_RISE SR_FIX(0.04)
-
-/* Camera behind the ship. The original's view is fixed to the road centre
- * (the ship moves across the screen), so only z follows. */
-#define CAM_BEHIND SR_FIX(2.5)
+#define FLY_STEP (1 << 13) /* one TREKDAT phase */
+#define FLY_FAST (1 << 16)
 
 void sr_game_start(sr_game *g, const sr_level *lv, int level, int mode) {
     memset(g, 0, sizeof *g);
     g->level = level;
     g->mode = mode;
-    g->cam.x = START_X;
-    g->cam.y = START_Y;
-    g->cam.z = START_Z;
+    g->view_z = 3 << 16;
     sr_sim_start(&g->ship, lv);
 }
-
-static i32 clampi(i32 v, i32 lo, i32 hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 void sr_game_tick(sr_game *g, const sr_level *lv, const sr_assets *a, unsigned in) {
     g->tick++;
     g->sfx_mask = 0;
     if (g->mode == SR_MODE_FLY) {
         i32 step = (in & SR_IN_FAST) ? FLY_FAST : FLY_STEP;
-        if (in & SR_IN_UP) g->cam.z += step;
-        if (in & SR_IN_DOWN) g->cam.z -= step;
-        if (in & SR_IN_LEFT) g->cam.x -= FLY_STRAFE;
-        if (in & SR_IN_RIGHT) g->cam.x += FLY_STRAFE;
-        if (in & SR_IN_RISE) g->cam.y += FLY_RISE;
-        if (in & SR_IN_SINK) g->cam.y -= FLY_RISE;
-        g->cam.x = clampi(g->cam.x, SR_FIX(-3.0), SR_FIX(10.0));
-        g->cam.y = clampi(g->cam.y, SR_FIX(0.2), SR_FIX(6.0));
-        g->cam.z = clampi(g->cam.z, SR_FIX(-4.0), SR_FIX(lv->rows + 2));
+        if (in & SR_IN_UP) g->view_z += step;
+        if (in & SR_IN_DOWN) g->view_z -= step;
+        if (g->view_z < 0) g->view_z = 0;
+        if (g->view_z > ((i32)lv->rows << 16)) g->view_z = (i32)lv->rows << 16;
         return;
     }
     if (g->over) return;
@@ -55,20 +35,49 @@ void sr_game_tick(sr_game *g, const sr_level *lv, const sr_assets *a, unsigned i
     }
     if (!sr_sim_tick(&g->ship, lv, si)) g->over = 1;
     g->sfx_mask = g->ship.sfx_mask;
-    g->cam.x = START_X;
-    g->cam.y = START_Y;
-    g->cam.z = g->ship.z - CAM_BEHIND;
+    if ((g->ship.state == SR_STATE_NO_FUEL || g->ship.state == SR_STATE_NO_OXYGEN) && g->tick % 9 == 5)
+        g->sfx_mask |= 1u << SR_SFX_WARN;
+}
+
+/* func_0BE9: which of the 7 columns the ship is over */
+static int ship_column(u16 x) {
+    int c = ((int)(x / 0x80) - 0x5F) / 0x2E;
+    return c < 0 ? 0 : c > 6 ? 6 : c;
+}
+
+/* func_0BAF: nose up / level / down */
+static int ship_pitch(i16 vy, u16 y) {
+    if (vy <= -0x163 || y < 0x2800) return 2;
+    return vy >= 0x163 ? 1 : 0;
+}
+
+/* func_0C26: find the surface beneath each engine. */
+static int surface(u16 t, int inside) {
+    if (!inside && (t & 0xf00)) {
+        if ((t & 0xf00) == SR_TILE_TUNNEL) return 0;
+        return (t & SR_TILE_FULL) ? 0x3c00 : 0x3200;
+    }
+    return (t & 15) ? 0x2800 : 0;
 }
 
 void sr_game_scene(const sr_game *g, const sr_assets *a, sr_scene *s) {
     memset(s, 0, sizeof *s);
     s->level = g->level;
-    s->cam = g->cam;
     s->show_backdrop = s->show_road = s->show_dash = 1;
     s->ship_frame = -1;
-    if (g->mode == SR_MODE_FLY) return;
+    s->shadow = -1;
+    s->fuel_state = s->oxy_state = s->speed_state = -1;
+    if (g->mode == SR_MODE_FLY) {
+        s->z = g->view_z;
+        return;
+    }
 
     const sr_ship *sh = &g->ship;
+    const sr_level *lv = &a->level[g->level];
+    int inside = sr_sim_inside_pipe(lv, sh->z, sh->x, sh->y);
+    s->z = sh->z;
+    s->assist = sh->assist_shown;
+    if (g->tick % 9 > 4) s->warning = sh->state;
     /* func_12F8: gauge states; state 0 = nothing drawn */
     int fuel = (sh->fuel + 0xBB7) / 0xBB8;
     int oxy = (sh->oxygen + 0xBB7) / 0xBB8;
@@ -78,16 +87,22 @@ void sr_game_scene(const sr_game *g, const sr_assets *a, sr_scene *s) {
     s->oxy_state = oxy > 10 ? 9 : oxy - 1;
     s->speed_state = speed > a->speed.n ? a->speed.n - 1 : speed - 1;
 
-    /* ship in world units of the stand-in renderer */
-    double xt = (sh->x - 0x2F80) / (double)0x1700;
-    double yb = ((int)sh->y - 0x2800) / (double)0x1400;
-    double z = sh->z / 65536.0;
-    int sx, sy;
-    if (sr_project(&g->cam, xt, yb, z, &sx, &sy)) {
-        /* CARS.LZS: frames 0-13 explosion, 14-76 ship (bank x exhaust; table not read from the EXE yet) */
-        s->ship_frame = sh->dead ? (sh->dead - 1) / 3 : 36;
-        if (s->ship_frame > 13 && sh->dead) s->ship_frame = -1;
-        s->ship_x = sx - SR_CAR_FRAME_W / 2;
-        s->ship_y = sy - SR_CAR_FRAME_H + 4;
+    /* func_0C98: sprite frame and position */
+    static const int xadj[7] = {-1, -1, -1, 0, 1, 2, 4}; /* DS:003E */
+    static const int flicker[4] = {0, 1, 2, 1};         /* DS:011A */
+    int col = ship_column(sh->x);
+    if (sh->dead) {
+        int f = sh->dead / 3;
+        s->ship_frame = f < 14 ? f : -1;
+    } else {
+        int fl = sh->state == SR_STATE_NO_FUEL ? 0 : flicker[(g->tick / 2) % 4];
+        int pitch = inside ? 0 : ship_pitch(sh->vy, sh->y);
+        s->ship_frame = 14 + (col * 3 + pitch) * 3 + fl;
+        int left = surface(sr_sim_tile(lv, sh->z, (u16)(sh->x - 0x380)), inside);
+        int right = surface(sr_sim_tile(lv, sh->z, (u16)(sh->x + 0x380)), inside);
+        s->shadow = (u16)(sh->y - (left > right ? left : right)) / 0x80;
     }
+    int ypx = (int)(sh->y - (sh->sticky ? 0x80 : 0)) / 0x80;
+    s->ship_x = (int)(sh->x / 0x80) + xadj[col] - 0x6E;
+    s->ship_y = 0x9D - ypx;
 }

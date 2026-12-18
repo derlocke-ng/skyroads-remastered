@@ -1,7 +1,7 @@
 /*
  * dumplevel — headless renderer for regression tests and the ground-truth diff.
  *
- *   dumplevel <gamedir> <level> <out.ppm> [X,Y,Z] [--no-dash] [--no-backdrop]
+ *   dumplevel <gamedir> <level> <out.ppm> [--at ROW] [--no-dash] [--no-backdrop]
  *   dumplevel <gamedir> <level> <out.ppm> --demo N   DEMO.REC replayed for N ticks (level 0)
  *   dumplevel <gamedir> --map <level> <out.ppm>      top-down tile map, 1 tile = 4x4 px
  *
@@ -67,7 +67,7 @@ static void render_map(sr_fb *fb, const sr_level *lv, int *w, int *h) {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: dumplevel <gamedir> <level> <out.ppm> [X,Y,Z] [--no-dash] [--no-backdrop]\n"
+        fprintf(stderr, "usage: dumplevel <gamedir> <level> <out.ppm> [--at ROW] [--no-dash] [--no-backdrop]\n"
                         "       dumplevel <gamedir> --map <level> <out.ppm>\n");
         return 2;
     }
@@ -104,15 +104,10 @@ int main(int argc, char **argv) {
     sr_scene s;
     sr_game_scene(&g, &a, &s);
     for (int i = 4; i < argc; i++) {
-        double x, y, z;
         if (!strcmp(argv[i], "--demo")) i++;
         else if (!strcmp(argv[i], "--no-dash")) s.show_dash = 0;
         else if (!strcmp(argv[i], "--no-backdrop")) s.show_backdrop = 0;
-        else if (sscanf(argv[i], "%lf,%lf,%lf", &x, &y, &z) == 3) {
-            s.cam.x = SR_FIX(x);
-            s.cam.y = SR_FIX(y);
-            s.cam.z = SR_FIX(z);
-        }
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc) s.z = (i32)(atof(argv[++i]) * 65536);
     }
     sr_scene_palette(&fb, &a, level);
     sr_render_scene(&fb, &a, &s);

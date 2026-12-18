@@ -16,6 +16,10 @@ int sr_pcx_load(const char *path, sr_image *img) {
     }
     int x0 = rd16le(d + 4), y0 = rd16le(d + 6), x1 = rd16le(d + 8), y1 = rd16le(d + 10);
     int bpl = rd16le(d + 66);
+    if (x1 < x0 || y1 < y0 || x1 - x0 >= SR_SCREEN_W || y1 - y0 >= SR_SCREEN_H || bpl < x1 - x0 + 1) {
+        free(d);
+        return 0;
+    }
     img->w = x1 - x0 + 1;
     img->h = y1 - y0 + 1;
     img->ncolors = 256;

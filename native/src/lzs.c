@@ -39,8 +39,15 @@ static inline int rbits(bitreader *r, int n, int *ok) {
 }
 
 size_t sr_lzss_decompress(const u8 *src, size_t srclen, u8 *dst, size_t dstlen) {
+    size_t used;
+    return sr_lzss_decompress2(src, srclen, dst, dstlen, &used);
+}
+
+size_t sr_lzss_decompress2(const u8 *src, size_t srclen, u8 *dst, size_t dstlen, size_t *consumed) {
+    *consumed = srclen;
     if (srclen < 3) return 0;
     int w1 = src[0], w2 = src[1], w3 = src[2];
+    if (w1 > 16 || w2 > 16 || w3 > 16) return 0;
     bitreader r = {src, srclen, 3, 0};
     size_t out = 0;
     int ok = 1;
@@ -69,6 +76,7 @@ size_t sr_lzss_decompress(const u8 *src, size_t srclen, u8 *dst, size_t dstlen) 
         if (dist > out) break; /* corrupt stream */
         for (size_t i = 0; i < count && out < dstlen; i++, out++) dst[out] = dst[out - dist];
     }
+    *consumed = r.pos + (r.bit ? 1 : 0);
     return out;
 }
 
@@ -134,6 +142,7 @@ int sr_lzs_parse_images(const u8 *data, size_t len, sr_image *out, int max) {
         if (next != (size_t)-1 && next < end) end = next;
 
         size_t want = (size_t)img->w * (size_t)img->h;
+        if (!want || want > 65536) break;
         img->pix = calloc(want ? want : 1, 1);
         if (!img->pix) sr_die("out of memory");
         size_t got = sr_lzss_decompress(data + comp, end - comp, img->pix, want);

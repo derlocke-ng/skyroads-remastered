@@ -4,6 +4,7 @@
 #include "gauge.h"
 #include "lzs.h"
 #include "roads.h"
+#include "trekdat.h"
 
 #define SR_MAX_RECORDS 24
 
@@ -20,7 +21,7 @@ typedef struct {
     int nlevels;
 
     sr_imageset world[10]; /* WORLDn.LZS: 320x138 backdrop, record 0 */
-    sr_imageset cars;      /* CARS.LZS: 24x2310 ship sprite sheet (77 frames of 24x30) */
+    sr_imageset cars;      /* CARS.LZS: 77 column-major frames of 30x24 */
     sr_imageset dashboard; /* DASHBRD.LZS: 320x71, drawn at y = 129 */
     sr_imageset mainmenu;  /* MAINMENU.LZS: 68x57 selection frame */
     sr_imageset gomenu;    /* GOMENU.LZS: 320x200 + 6x5 cursor */
@@ -33,15 +34,14 @@ typedef struct {
     sr_gauge fuel, oxygen, speed; /* FUL_DISP / OXY_DISP / SPEED .DAT */
 
     u8 *sfx;
-    size_t sfx_len; /* SFX.SND: 12-byte offset header + 8-bit unsigned PCM, 11025 Hz */
+    size_t sfx_len; /* SFX.SND: six offsets, then five DSP time constants + unsigned PCM */
     u8 *intro_snd;
     size_t intro_snd_len; /* INTRO.SND: raw 8-bit unsigned PCM */
     u8 *demo;
-    size_t demo_len; /* DEMO.REC: one input byte per tick */
-    u8 *trekdat;
-    size_t trekdat_len; /* TREKDAT.LZS: decompressed draw-command tables (24,716 bytes) */
+    size_t demo_len; /* DEMO.REC: one input byte per 0x666 units of z */
+    sr_trekdat trekdat; /* TREKDAT.LZS: the pre-projected road polygons, 8 phases */
     u8 *muzax;
-    size_t muzax_len; /* MUZAX.LZS: raw file, OPL2 music (format unknown) */
+    size_t muzax_len; /* MUZAX.LZS: ten compressed AdLib tracks */
 } sr_assets;
 
 /* Load everything from dir. Returns 0 if ROADS.LZS is missing. Missing optional files only warn. */

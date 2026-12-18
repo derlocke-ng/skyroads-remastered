@@ -89,7 +89,7 @@ int sr_sim_blocked(const sr_level *lv, i32 z, u16 x, u16 y) {
 }
 
 /* func_0533: inside a pipe, below its middle (the finish gate test). */
-static int in_pipe_lower_half(const sr_level *lv, i32 z, u16 x, u16 y) {
+int sr_sim_inside_pipe(const sr_level *lv, i32 z, u16 x, u16 y) {
     u16 t = sr_sim_tile(lv, z, x) & 0xF00;
     if (t != 0x100 && t != 0x300 && t != 0x500) return 0;
     int flip;
@@ -278,7 +278,7 @@ int sr_sim_tick(sr_ship *s, const sr_level *lv, sr_input in) {
     /* 0x23CA: finish gate in the last half row */
     i32 end = ((i32)lv->rows << 16) - 0x8000;
     if (s->z >= end) {
-        if (in_pipe_lower_half(lv, s->z, s->x, s->y) && s->state == 0) {
+        if (sr_sim_inside_pipe(lv, s->z, s->x, s->y) && s->state == 0) {
             s->finished = 1;
             return 0;
         }

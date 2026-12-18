@@ -12,6 +12,8 @@
  * written.
  */
 size_t sr_lzss_decompress(const u8 *src, size_t srclen, u8 *dst, size_t dstlen);
+/* Same, also reporting how many input bytes were consumed (rounded up to a whole byte). */
+size_t sr_lzss_decompress2(const u8 *src, size_t srclen, u8 *dst, size_t dstlen, size_t *consumed);
 
 /* One CMAP (+ optional PICT) record from an image file. */
 typedef struct {

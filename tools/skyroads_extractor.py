@@ -76,7 +76,7 @@ def flip_bits_in_byte(b):
     return result
 
 
-def decompress_skyroads(data, expected_size=None):
+def decompress_skyroads(data, expected_size=None, *, return_consumed=False):
     """
     Decompress SkyRoads LZSS compressed data.
     
@@ -90,7 +90,7 @@ def decompress_skyroads(data, expected_size=None):
     - Bit 11: literal byte (8 bits)
     """
     if len(data) < 3:
-        return b''
+        return (b'', len(data)) if return_consumed else b''
     
     width1 = data[0]  # count field width
     width2 = data[1]  # short dist field width
@@ -139,6 +139,9 @@ def decompress_skyroads(data, expected_size=None):
         if expected_size and len(output) >= expected_size:
             break
     
+    if return_consumed:
+        # TREKDAT concatenates eight independently byte-aligned streams.
+        return bytes(output), reader.byte_pos + (reader.bit_pos != 7)
     return bytes(output)
 
 
