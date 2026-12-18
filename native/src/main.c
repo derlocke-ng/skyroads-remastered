@@ -831,7 +831,9 @@ static void events(app *run, bool image) {
             break;
         }
 #ifdef SDL_PLATFORM_ANDROID
-        case SDL_EVENT_DID_ENTER_FOREGROUND:
+        /* SDL only sends application lifecycle events to event watchers.
+         * The corresponding window events reach SDL_PollEvent on Android. */
+        case SDL_EVENT_WINDOW_RESTORED:
         case SDL_EVENT_AUDIO_DEVICE_REMOVED:
             if (e.type == SDL_EVENT_AUDIO_DEVICE_REMOVED && e.adevice.recording) break;
             /* A disconnected default device can consume samples silently.
@@ -845,7 +847,7 @@ static void events(app *run, bool image) {
             audio_init(run);
             break;
 #endif
-        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_WINDOW_MINIMIZED:
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             run->volume_drag = false;
             sr_touch_clear(&run->v.pad);

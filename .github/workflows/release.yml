@@ -180,7 +180,7 @@ jobs:
 
           **Android 8+ (ARM64 or x86-64)** — Install SkyRoads-Android.apk. Tap **Open Game ZIP** and select your original DOS SkyRoads ZIP. Slide on the left pad to steer and accelerate. Tap **Jump** on the right. Hold **REW** to rewind.
 
-          **Android audio** — Playback starts after the ZIP loads and reconnects when the game returns to the foreground. Settings shows if the ZIP is missing MUZAX.LZS (music) or SFX.SND (effects). Volume starts at 10%.
+          **Android audio** — The game now reopens the audio output after a full pause, including a trip to the ZIP picker. Settings shows if the ZIP is missing MUZAX.LZS (music) or SFX.SND (effects). Volume starts at 10%.
 
           **Updating on Android** — From v0.2.1 onward, install official APKs over the existing app to keep saves, settings and the imported ZIP.
 
