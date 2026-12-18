@@ -34,7 +34,7 @@ jobs:
             libxi-dev libxss-dev libxkbcommon-dev libxtst-dev libwayland-dev \
             wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl-dev \
             libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
-            libpipewire-0.3-dev squashfs-tools
+            libpipewire-0.3-dev
       - name: Configure
         run: cmake -S native -B out -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -43,12 +43,17 @@ jobs:
         run: ctest --test-dir out -C Release --output-on-failure
       - name: Stage game and dependency notices
         run: cmake --install out --config Release --prefix package
-      - name: Package and launch the Linux AppImage
+      - name: Package and launch the Linux binary
         if: runner.os == 'Linux'
+        run: tools/build-linux.sh
+      - name: Package and launch the optional AppImage
+        if: runner.os == 'Linux'
+        continue-on-error: true
         run: |
+          sudo apt-get install -y --no-install-recommends squashfs-tools
           tools/build-appimage.sh
           cd dist
-          sha256sum SkyRoads-x86_64.AppImage > linux.sha256
+          sha256sum SkyRoads-x86_64.AppImage >> linux.sha256
       - name: Package and launch the Windows ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -112,14 +117,16 @@ jobs:
           cat > notes.md <<'NOTES'
           **Windows x64** — Extract the ZIP and open skyroads.exe.
 
-          **Linux x86-64** — Make the AppImage executable and run it.
+          **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64.bin` and then `./SkyRoads-Linux-x86_64.bin`. SDL is included. No AppImage runtime or FUSE is needed.
 
           Drop your own extracted DOS SkyRoads folder or ROADS.LZS onto the window. Keep the game files together. No DOS data is included.
 
           Choose Select Road and press Enter. Use Up to accelerate and Space to jump. Esc pauses, Backspace rewinds, F1 opens settings, F4 changes filters and M mutes.
           NOTES
+          files=(SkyRoads-Linux-x86_64.bin SkyRoads-Windows-x64.zip THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
+          if grep -q '  SkyRoads-x86_64\.AppImage$' linux.sha256; then files+=(SkyRoads-x86_64.AppImage); fi
           flags=()
           if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
             --title "SkyRoads Remastered v$VERSION" --notes-file notes.md "${flags[@]}" \
-            SkyRoads-x86_64.AppImage SkyRoads-Windows-x64.zip SHA256SUMS.txt
+            "${files[@]}"

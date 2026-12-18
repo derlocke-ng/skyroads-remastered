@@ -65,11 +65,14 @@ native/build/dumplevel skyroads-dos/ --map 7 /tmp/map.ppm
 and Windows. Both jobs run CTest and launch their final package with dummy
 SDL devices. Only the publish job on `main` can write releases. A new
 [`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
-AppImage and ZIP with `SHA256SUMS.txt`. A suffix such as `-rc.1` selects
+Linux binary, Windows ZIP, dependency notices and `SHA256SUMS.txt`. The
+AppImage is included when its separate packaging and launch test passes.
+A suffix such as `-rc.1` selects
 a prerelease. Existing tags are left alone.
 
-To package the default Linux build locally, install squashfs-tools, run
-`cmake --install native/build --prefix package`, then run
+To package the default Linux build locally, run
+`cmake --install native/build --prefix package`, then `tools/build-linux.sh`.
+For an AppImage as well, install squashfs-tools and run
 `tools/build-appimage.sh`. The script verifies the runtime's SHA-256
 before packaging. Set `APPIMAGE_RUNTIME` to a local copy for offline use.
 

@@ -16,9 +16,9 @@ game files. You can play without DOSBox, the DOS executable or an extraction ste
 | Platform | Download | Start |
 | --- | --- | --- |
 | Windows x64 | [Windows ZIP](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Windows-x64.zip) | Extract the ZIP and open `skyroads.exe`. |
-| Linux x86-64 | [AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-x86_64.AppImage) | Run `chmod +x SkyRoads-x86_64.AppImage`, then open it. |
+| Linux x86-64 | [Linux binary](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SkyRoads-Linux-x86_64.bin) | Run `chmod +x SkyRoads-Linux-x86_64.bin` and then `./SkyRoads-Linux-x86_64.bin`. |
 
-[Release notes](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt)
+[Release notes and optional AppImage](https://github.com/derlocke-ng/skyroads-remastered/releases/latest) · [SHA-256 checksums](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/SHA256SUMS.txt) · [Dependency notices](https://github.com/derlocke-ng/skyroads-remastered/releases/latest/download/THIRD-PARTY-NOTICES.txt)
 
 1. Drop the **extracted DOS game folder** or its **ROADS.LZS** file onto the
    window. You can also press Enter to browse. Keep the rest of the game files
