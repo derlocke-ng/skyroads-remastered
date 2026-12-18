@@ -6,8 +6,9 @@
 #include <string.h>
 
 /* GOMENU.LZS, down the left column first (func_5180). */
-static const char *world_names[10] = {"Red Heat", "Into the Sun", "Blue Planet", "Satellite", "Misty",
-                                      "Asteroid Belt", "Crab Nebula", "Over the Base", "The Earth", "Druidia"};
+static const char *world_names[10] = {"Red Heat",  "Into the Sun",  "Blue Planet", "Satellite",
+                                      "Misty",     "Asteroid Belt", "Crab Nebula", "Over the Base",
+                                      "The Earth", "Druidia"};
 
 int sr_roads_load(const char *path, sr_level *levels, int max) {
     size_t len;
@@ -42,7 +43,8 @@ int sr_roads_load(const char *path, sr_level *levels, int max) {
         lv->oxygen = rd16le(d + off + 4);
         const u8 *pal = d + off + 6;
         for (int c = 0; c < SR_PAL_COUNT; c++)
-            for (int k = 0; k < 3; k++) lv->pal[c][k] = pal[c * 3 + k] & 0x3F;
+            for (int k = 0; k < 3; k++)
+                lv->pal[c][k] = pal[c * 3 + k] & 0x3F;
 
         size_t comp = off + 6 + SR_PAL_COUNT * 3;
         size_t want = lv->decompressed_size;
@@ -56,14 +58,17 @@ int sr_roads_load(const char *path, sr_level *levels, int max) {
         if (got != want) sr_warn("ROADS.LZS: level %d decompressed %zu of %zu bytes", i, got, want);
         lv->rows = (int)(got / (2 * SR_ROAD_W));
         for (int r = 0; r < lv->rows; r++)
-            for (int c = 0; c < SR_ROAD_W; c++) lv->tile[r][c] = rd16le(raw + ((size_t)r * SR_ROAD_W + c) * 2);
+            for (int c = 0; c < SR_ROAD_W; c++)
+                lv->tile[r][c] = rd16le(raw + ((size_t)r * SR_ROAD_W + c) * 2);
         free(raw);
     }
     free(d);
     return n;
 }
 
-const char *sr_world_name(int world) { return (world >= 0 && world < 10) ? world_names[world] : "?"; }
+const char *sr_world_name(int world) {
+    return (world >= 0 && world < 10) ? world_names[world] : "?";
+}
 
 int sr_level_world(int index) {
     if (index <= 0) return 0; /* 0277: demo calls func_5387 with WORLD0 */

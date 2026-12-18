@@ -9,6 +9,12 @@ native/build*/
 native/.cache/
 compile_commands.json
 screenshot*.bmp
+profile.sav
+profile.sav.tmp
+data-path.txt
+data-path.txt.tmp
+/out/
+/package/
 
 # Legacy web
 legacy-web/node_modules/

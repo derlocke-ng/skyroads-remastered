@@ -24,10 +24,10 @@
  * (1), half-block top/side (2), front faces (3), pipe faces (8), full-block
  * top/side/front (3). The 6 words point at the start of each group.
  */
-#define SR_TREK_PHASES 8
+#define SR_TREK_PHASES  8
 #define SR_TREK_ENTRIES 52
-#define SR_TREK_LISTS 1040
-#define SR_TREK_ROWS 11
+#define SR_TREK_LISTS   1040
+#define SR_TREK_ROWS    11
 
 typedef struct {
     u8 colour;

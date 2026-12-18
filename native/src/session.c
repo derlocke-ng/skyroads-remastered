@@ -1,0 +1,374 @@
+#include "session.h"
+
+#include <stddef.h>
+#include <string.h>
+
+static u32 hash_bytes(const void *p, size_t n) {
+    const u8 *bytes = p;
+    u32 h = 2166136261u;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ bytes[i]) * 16777619u;
+    return h;
+}
+
+static u32 road_hash(const sr_assets *a) {
+    return hash_bytes(a->level, (size_t)a->nlevels * sizeof(sr_level));
+}
+
+void sr_session_pack(const sr_session *s, const sr_assets *a, sr_savefile *out) {
+    memset(out, 0, sizeof *out);
+    out->version = 0x53520001;
+    out->roads = road_hash(a);
+    out->profile = s->profile;
+    out->checksum = hash_bytes(out, offsetof(sr_savefile, checksum));
+}
+
+int sr_session_unpack(sr_session *s, const sr_assets *a, const void *data, size_t size) {
+    if (!data || size != sizeof(sr_savefile)) return 0;
+    sr_savefile file;
+    memcpy(&file, data, size);
+    const sr_profile *p = &file.profile;
+    if (file.version != 0x53520001 || file.roads != road_hash(a) ||
+        file.checksum != hash_bytes(data, offsetof(sr_savefile, checksum)) || p->last_slot >= SR_SLOTS ||
+        p->filter >= SR_FILTERS)
+        return 0;
+    for (int i = 0; i < SR_SLOTS; i++) {
+        const sr_game *g = &p->slot[i];
+        if (!g->mode) continue;
+        if (g->mode != SR_MODE_PLAY || g->over || g->level < 0 || g->level >= a->nlevels || g->ship.z < 0 ||
+            g->ship.z > (SR_MAX_ROWS + 32) * 65536 || g->ship.speed < 0 || g->ship.speed > 0x2aaa ||
+            g->ship.gravity >= 0 || g->ship.gravity_raw != a->level[g->level].gravity_raw)
+            return 0;
+    }
+    s->profile = *p;
+    return 1;
+}
+
+/* 56DF / 5737: 33 little-endian words. Read progress, leave DOS settings
+ * and the original file alone. The road counters begin at DS:451C. */
+int sr_session_import_cfg(sr_session *s, const u8 *data, size_t size) {
+    if (!data || size != 66) return 0;
+    u16 sum = 0;
+    for (int i = 1; i <= 32; i++)
+        sum += rd16le(data + i * 2) ^ i;
+    if (sum != rd16le(data)) return 0;
+    for (int i = 0; i < 30; i++) {
+        int n = rd16le(data + 6 + i * 2);
+        s->profile.completed[i] = n > 7 ? 7 : (u8)n;
+    }
+    return 1;
+}
+
+int sr_completed(const sr_session *s) {
+    int total = 0;
+    for (int i = 0; i < 30; i++)
+        total += s->profile.completed[i] != 0;
+    return total;
+}
+
+void sr_session_init(sr_session *s) {
+    memset(s, 0, sizeof *s);
+    s->screen = SR_TITLE;
+    s->road = 1;
+    s->backdrop = s->road_visible = s->dashboard = 1;
+    s->profile.effects = s->profile.rewind = 1;
+#ifdef SR_MUSIC
+    s->profile.music = 1;
+#endif
+}
+
+void sr_session_message(sr_session *s, const char *message) {
+    s->toast = message;
+    s->toast_ticks = SR_TICK_HZ * 2;
+}
+
+static void enter(sr_session *s, enum sr_screen screen, int cursor) {
+    s->screen = screen;
+    s->cursor = cursor;
+    s->binding = s->rewinding = s->toast_ticks = 0;
+}
+
+static void submenu(sr_session *s, enum sr_screen screen, int cursor) {
+    s->parent = s->screen;
+    s->parent_cursor = s->cursor;
+    enter(s, screen, cursor);
+}
+
+static void resume(sr_session *s) {
+    s->count = s->head = 0;
+    s->all_cleared = 0;
+    if (s->game.level) s->road = s->game.level;
+    enter(s, SR_DRIVE, 0);
+}
+
+void sr_session_start(sr_session *s, const sr_assets *a, int level, int mode) {
+    if (level < 0 || level >= a->nlevels) return;
+    if (mode == SR_MODE_DEMO && !a->demo_len) {
+        sr_session_message(s, "DEMO.REC MISSING");
+        return;
+    }
+    sr_game_start(&s->game, &a->level[level], level, mode);
+    resume(s);
+}
+
+int sr_session_choices(const sr_session *s) {
+    switch (s->screen) {
+    case SR_TITLE: return 6;
+    case SR_PAUSE: return 7;
+    case SR_RESULT: return 3;
+    case SR_SETTINGS: return 8;
+    case SR_CONTROLS: return SR_BINDINGS + 2;
+    case SR_LOAD:
+    case SR_SAVE: return SR_SLOTS + 1;
+    case SR_CONFIRM: return 2;
+    default: return 0;
+    }
+}
+
+static void save(sr_session *s, int slot) {
+    s->profile.slot[slot] = s->game;
+    s->profile.last_slot = (u8)slot;
+    s->dirty = 1;
+    enter(s, s->parent, s->parent_cursor);
+    sr_session_message(s, "GAME SAVED");
+}
+
+static void load(sr_session *s, int slot) {
+    if (s->profile.slot[slot].mode != SR_MODE_PLAY) {
+        sr_session_message(s, "EMPTY SLOT");
+        return;
+    }
+    s->game = s->profile.slot[slot];
+    s->profile.last_slot = (u8)slot;
+    s->dirty = 1;
+    resume(s);
+    sr_session_message(s, "GAME LOADED");
+}
+
+static void toggle(sr_session *s, int item, int delta) {
+    sr_profile *p = &s->profile;
+    switch (item) {
+    case 0: p->filter = (u8)((p->filter + SR_FILTERS + delta) % SR_FILTERS); break;
+    case 1: p->integer ^= 1; break;
+    case 2: p->fullscreen ^= 1; break;
+    case 3:
+        if (s->audio_available & 1) p->music ^= 1;
+        break;
+    case 4:
+        if (s->audio_available & 2) p->effects ^= 1;
+        break;
+    case 5:
+        p->rewind ^= 1;
+        s->count = s->head = 0;
+        break;
+    default: return;
+    }
+    s->dirty = 1;
+}
+
+static void back(sr_session *s) {
+    switch (s->screen) {
+    case SR_TITLE: s->quit = 1; break;
+    case SR_RESULT:
+    case SR_ROADS: enter(s, SR_TITLE, 0); break;
+    case SR_DRIVE:
+        if (s->game.mode == SR_MODE_PLAY)
+            enter(s, SR_PAUSE, 0);
+        else
+            enter(s, SR_TITLE, 0);
+        break;
+    case SR_PAUSE: enter(s, SR_DRIVE, 0); break;
+    case SR_CONFIRM: enter(s, SR_SAVE, s->pending_slot); break;
+    case SR_CONTROLS: enter(s, SR_SETTINGS, 6); break;
+    default: enter(s, s->parent, s->parent_cursor); break;
+    }
+}
+
+static void choose(sr_session *s, const sr_assets *a) {
+    int n = s->cursor;
+    int slot = s->profile.last_slot;
+    switch (s->screen) {
+    case SR_TITLE:
+        switch (n) {
+        case 0: enter(s, SR_ROADS, 0); break;
+        case 1: submenu(s, SR_LOAD, slot); break;
+        case 2: sr_session_start(s, a, 0, SR_MODE_DEMO); break;
+        case 3: submenu(s, SR_SETTINGS, 0); break;
+        case 4:
+            s->help_page = 0;
+            submenu(s, SR_HELP, 0);
+            break;
+        case 5: s->quit = 1; break;
+        }
+        break;
+    case SR_HELP:
+        if (++s->help_page == 3) back(s);
+        break;
+    case SR_ROADS: sr_session_start(s, a, s->road, SR_MODE_PLAY); break;
+    case SR_DRIVE:
+        if (s->game.mode == SR_MODE_DEMO) back(s);
+        break;
+    case SR_PAUSE:
+        switch (n) {
+        case 0: back(s); break;
+        case 1: sr_session_start(s, a, s->game.level, SR_MODE_PLAY); break;
+        case 2: submenu(s, SR_SAVE, slot); break;
+        case 3: submenu(s, SR_LOAD, slot); break;
+        case 4: submenu(s, SR_SETTINGS, 0); break;
+        case 5: enter(s, SR_ROADS, 0); break;
+        case 6: enter(s, SR_TITLE, 0); break;
+        }
+        break;
+    case SR_SAVE:
+        if (n == SR_SLOTS)
+            back(s);
+        else if (s->profile.slot[n].mode) {
+            s->pending_slot = n;
+            enter(s, SR_CONFIRM, 0);
+        } else
+            save(s, n);
+        break;
+    case SR_CONFIRM:
+        if (n == 1)
+            save(s, s->pending_slot);
+        else
+            back(s);
+        break;
+    case SR_LOAD:
+        if (n == SR_SLOTS)
+            back(s);
+        else
+            load(s, n);
+        break;
+    case SR_SETTINGS:
+        if (n == 7)
+            back(s);
+        else if (n == 6)
+            enter(s, SR_CONTROLS, 0);
+        else
+            toggle(s, n, 1);
+        break;
+    case SR_CONTROLS:
+        if (n < SR_BINDINGS)
+            s->binding = 1;
+        else if (n == SR_BINDINGS) {
+            memset(s->profile.keys, 0, sizeof s->profile.keys);
+            memset(s->profile.buttons, 0, sizeof s->profile.buttons);
+            s->dirty = 1;
+        } else
+            back(s);
+        break;
+    case SR_RESULT:
+        if (n == 2 || (s->all_cleared && n == 0))
+            enter(s, SR_TITLE, 0);
+        else if (n == 1)
+            enter(s, SR_ROADS, 0);
+        else if (s->game.ship.finished && s->game.level + 1 < a->nlevels)
+            sr_session_start(s, a, s->game.level + 1, SR_MODE_PLAY);
+        else
+            sr_session_start(s, a, s->game.level, SR_MODE_PLAY);
+        break;
+    }
+}
+
+void sr_session_action(sr_session *s, const sr_assets *a, enum sr_action action) {
+    int delta = (action == SR_UP || action == SR_LEFT || action == SR_PREV) ? -1 : 1;
+    int driving = s->screen == SR_DRIVE || s->screen == SR_RESULT;
+    int count = sr_session_choices(s);
+    sr_game *g = &s->game;
+    switch (action) {
+    case SR_FOCUS_LOST:
+        if (s->screen == SR_DRIVE && g->mode == SR_MODE_PLAY) enter(s, SR_PAUSE, 0);
+        break;
+    case SR_BACK: back(s); break;
+    case SR_OK: choose(s, a); break;
+    case SR_LEFT:
+    case SR_RIGHT:
+    case SR_UP:
+    case SR_DOWN:
+        if (s->screen == SR_ROADS) {
+            if (action == SR_LEFT || action == SR_RIGHT) delta *= 15;
+            int roads = a->nlevels - 1;
+            if (roads > 0) s->road = 1 + (s->road - 1 + delta % roads + roads) % roads;
+        } else if (s->screen == SR_HELP)
+            s->help_page = (s->help_page + delta + 3) % 3;
+        else if (action == SR_UP || action == SR_DOWN) {
+            if (count) s->cursor = (s->cursor + delta + count) % count;
+        } else if (s->screen == SR_SETTINGS)
+            toggle(s, s->cursor, delta);
+        else if (s->screen == SR_CONTROLS)
+            s->device ^= 1;
+        break;
+    case SR_OPTIONS:
+        if (s->screen == SR_SETTINGS)
+            back(s);
+        else if (s->screen == SR_DRIVE || s->screen == SR_PAUSE || s->screen == SR_TITLE)
+            submenu(s, SR_SETTINGS, 0);
+        break;
+    case SR_RESTART:
+        if (driving || s->screen == SR_PAUSE) sr_session_start(s, a, g->level, g->mode);
+        break;
+    case SR_PREV:
+    case SR_NEXT:
+        if (driving)
+            sr_session_start(s, a, (g->level + a->nlevels + delta) % a->nlevels,
+                             g->mode == SR_MODE_FLY ? SR_MODE_FLY : SR_MODE_PLAY);
+        break;
+    case SR_VIEWER:
+        sr_session_start(s, a, driving ? g->level : s->road,
+                         driving && g->mode == SR_MODE_FLY ? SR_MODE_PLAY : SR_MODE_FLY);
+        break;
+    case SR_DEMO: sr_session_start(s, a, 0, SR_MODE_DEMO); break;
+    case SR_FILTER: toggle(s, 0, 1); break;
+    case SR_INTEGER: toggle(s, 1, 1); break;
+    case SR_FULLSCREEN: toggle(s, 2, 1); break;
+    case SR_QUICKSAVE:
+        if (s->screen == SR_DRIVE && g->mode == SR_MODE_PLAY) {
+            submenu(s, SR_SAVE, s->profile.last_slot);
+            save(s, s->profile.last_slot);
+        }
+        break;
+    case SR_QUICKLOAD:
+        if (driving || s->screen == SR_TITLE) load(s, s->profile.last_slot);
+        break;
+    }
+}
+
+unsigned sr_session_tick(sr_session *s, const sr_assets *a, unsigned input, int rewind) {
+    if (s->toast_ticks) s->toast_ticks--;
+    sr_game *g = &s->game;
+    int can_rewind = s->profile.rewind && g->mode == SR_MODE_PLAY;
+    if (can_rewind && rewind && (s->screen == SR_DRIVE || s->screen == SR_RESULT)) {
+        if (s->count) {
+            enter(s, SR_DRIVE, 0);
+            s->head = (s->head + SR_HISTORY - 1) % SR_HISTORY;
+            *g = s->history[s->head];
+            s->count--;
+        }
+        s->rewinding = 1;
+        return 0;
+    }
+    s->rewinding = 0;
+    if (s->screen != SR_DRIVE) return 0;
+    if (can_rewind) {
+        s->history[s->head] = *g;
+        s->head = (s->head + 1) % SR_HISTORY;
+        if (s->count < SR_HISTORY) s->count++;
+    }
+    sr_game_tick(g, &a->level[g->level], a, input);
+    if (g->over) {
+        if (g->mode == SR_MODE_DEMO)
+            enter(s, SR_TITLE, 2);
+        else {
+            if (g->ship.finished && g->level > 0 && g->level <= 30) {
+                u8 *wins = &s->profile.completed[g->level - 1];
+                s->all_cleared = !*wins && sr_completed(s) == 29;
+                if (*wins < 7) (*wins)++;
+                s->dirty = 1;
+                s->head = s->count = 0; /* a finish commits the road once */
+            }
+            enter(s, SR_RESULT, 0);
+        }
+    }
+    return s->profile.effects ? g->sfx_mask : 0;
+}

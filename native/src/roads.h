@@ -3,8 +3,8 @@
 
 #include "common.h"
 
-#define SR_ROAD_W 7
-#define SR_MAX_ROWS 256 /* longest shipped road: Tundra R1, 234 rows */
+#define SR_ROAD_W     7
+#define SR_MAX_ROWS   256 /* longest shipped road: Misty R2, 237 rows */
 #define SR_MAX_LEVELS 32
 
 /*
@@ -21,18 +21,18 @@
  * that is wrong. See re/NOTES.md.
  */
 #define SR_TILE_BOTTOM(t) ((t) & 0x0F)
-#define SR_TILE_TOP(t) (((t) >> 4) & 0x0F)
-#define SR_TILE_TUNNEL 0x0100
-#define SR_TILE_HALF 0x0200
-#define SR_TILE_FULL 0x0400
+#define SR_TILE_TOP(t)    (((t) >> 4) & 0x0F)
+#define SR_TILE_TUNNEL    0x0100
+#define SR_TILE_HALF      0x0200
+#define SR_TILE_FULL      0x0400
 
-/* Special floor colours (bottom colour index, 1-based like the palette table). */
+/* Special floor nibbles (func_1B49 and the steering test at 2390). */
 enum {
-    SR_FLOOR_STICKY = 3,
-    SR_FLOOR_SLIPPERY = 9,
-    SR_FLOOR_SUPPLIES = 10,
-    SR_FLOOR_BOOST = 11,
-    SR_FLOOR_BURNING = 13,
+    SR_FLOOR_STICKY = 2,
+    SR_FLOOR_SLIPPERY = 8,
+    SR_FLOOR_SUPPLIES = 9,
+    SR_FLOOR_BOOST = 10,
+    SR_FLOOR_BURNING = 12,
 };
 
 /* Palette slots (1-based as on the wiki; subtract 1 for the array). */
@@ -72,6 +72,8 @@ const char *sr_level_name(int index); /* "Demo", "Red Heat R1", ... */
 const char *sr_world_name(int world); /* 0..9 */
 int sr_level_world(int index);        /* background WORLDn.LZS to use */
 
-static inline int sr_gravity_display(const sr_level *l) { return ((int)l->gravity_raw - 3) * 100; }
+static inline int sr_gravity_display(const sr_level *l) {
+    return ((int)l->gravity_raw - 3) * 100;
+}
 
 #endif

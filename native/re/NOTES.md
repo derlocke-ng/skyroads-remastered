@@ -44,7 +44,7 @@ callers/callees, `int` services, I/O ports and referenced strings) and
 | `1DFA` | **Jump-O-Master** | if the jump will not land safely, try vx ±10…60 % then speed ±10…60 % (speed must stay < 0x2AAA); `boost [0xAF2E] = speed − speed0`, `[0x455A] = 1` lights the lamp |
 | `1FD9` | **Game loop** | level init 1FD9–20A7; frame head 20AA (pause P, Esc → 7, exit tests 229D); render; `while ([0x1600] unchanged)`; input; then **one physics tick per counter step** (2317–2AFD, catch-up loop) |
 | `2B3D` | Play a road | sets palette, hooks keyboard (3B9D), runs 1FD9, "Road completed" / "The End" |
-| `2D1F`, `34AE`, `2E6C`, `31D1` | Road renderer | TREKDAT draw lists through the VGA graphics controller (`out 3CEh`); still to decode |
+| `2D1F`, `34AE`, `2E6C`, `31D1` | Road renderer | TREKDAT span lists, VGA and EGA paths |
 | `3ACC` | **Timer hook** | saves int 8, installs 3B17; PIT ch.0 = 0x19E4 → **180 Hz**; handler: music (5A55), `[0x1600]++` when the 10-state counter `[0x3192]` is 0 or 5 (**36 Hz**), PC-speaker SFX via ch.2, chains to BIOS every 10th interrupt (18.2 Hz) |
 | `3B9D` | Keyboard hook | int 9 → scancode table DS:0BD2, bit 7 = held: Up Down Left Right Home PgUp End PgDn Esc Space P |
 | `5508` | Load gauges + demo | `oxy_disp.dat`, `ful_disp.dat`, `speed.dat`, `demo.rec` |
@@ -77,7 +77,7 @@ end timer `[4558]`.
   slightly off-centre ship slip into a pipe mouth.
 - **Fuel** drains `30000 / fuel_rows × speed / 65536` per tick (= per row
   travelled: fuel is "squares"). **Oxygen** drains `30000 / (36 × oxygen)` per
-  tick: the level value is seconds at 36 Hz; Mystery R3's 2 is literal (it
+  tick: the level value is seconds at 36 Hz; The Earth R3's 2 is literal (it
   starts on supply tiles). The AUDIT's open question is settled.
 - Reasons: 1 crash, 2 burned, 3 fell (y < 0x2800), 4 fuel, 5 oxygen. The
   explosion runs 0x2A ticks; fuel/oxygen runs end after 0x6C ticks.
@@ -105,22 +105,78 @@ for bits 8–10 = 0…5).
 
 ### Validation
 
-`DEMO.REC` is indexed by position (byte `z × 40 / 65536`; 6,398 bytes = the
-demo road's 160 rows), recorded by the developers. Replayed through
-`src/sim.c` it **completes the road** (1,703 ticks; `tests/expected.txt`).
-Per-tick numeric comparison against the real game is the next step
-(`tools/groundtruth/`).
+The original demo reads one byte at offset `z / 0x666` from DS:961E
+(0A49–0ACA). This is close to 40 samples per row. Integer division by
+0x666 matters for exact playback. The reference test in
+`tools/groundtruth/verify_sim.py` runs 1FD9 up to 20A7, then 2317 through
+2AFD once per tick, with the finish call at 241B as an alternate stop.
+Each of 1,703 ticks matches the native engine across 15 fields including
+position, velocity, resource counters, assist and finish state.
 
-## Still to read
+## VGA playfield
 
-- The road renderer (2D1F/34AE/2E6C/31D1): TREKDAT draw-list format and the
-  VGA planar tricks (mode 13h is unchained? the code writes `3CE` constantly).
-- Palette layout: where each CMAP lands in the DAC (6168 is called from the
-  intro/menus; the in-game palette build is in 2B3D/5387).
-- Ship sprite frame selection (`CARS.LZS` 14…76) and screen position.
-- MUZAX command handlers (table DS:0C5B) and `SFX.SND` playback (PC speaker
-  stream at `[0xBD0]` / Sound Blaster).
-- Menus, `SKYROADS.CFG` layout (5737/578C), "Road completed" sequence (0F05).
+- 00BB loads eight consecutive LZSS streams from TREKDAT. The first two
+  words are expanded and decompressed sizes. 3A96 copies the 624-byte
+  table then widens two-byte spans to three bytes. The table references the
+  expanded offsets. See `src/trekdat.h` for the six groups per entry.
+- 2D1F draws eleven rows from far to near in two mirrored passes. The
+  arguments include `z / 0x2000`. The bottom three bits select a phase.
+  The ship's row uses entries 44–47 then 48–51, with the car in between.
+  3153 and 3190 fill VGA spans from screen y=32. The colour table at
+  DS:0352 has 74 entries, including list colour 73 for the last pipe shade.
+  2E6C draws floors, 2EBB through 3059 handle blocks and tunnels.
+- 5387 and 5567 place the level, car, dashboard and world palettes at
+  indices 0, 72, 92 and 142. 4052 offsets nonzero image pixels. The
+  dashboard starts at y=129 with transparent corners over the 138-row
+  world. 0277 loads WORLD0 for the demo.
+- 0C98 chooses explosion frames 0–13 or one of seven columns × three
+  pitches × three exhaust states. 325B draws 29 columns of 24 pixels
+  from each 720-byte frame. 0C26 samples the height below each engine.
+  33FD darkens floor colours by 45 and turns 61 into 64. The port derives
+  the shadow silhouette from CARS instead of embedding the EXE masks.
+- 0F8C lights individual gauge segments with DAC 94 and 95. 12F8 updates
+  all intervening segments. 1218 fills the progress strip from x=42 with
+  colour 96. 1282 swaps 99 and 100 during resource warnings. 1114 draws
+  four gravity digits at (96,156). 1073 draws the assist panel at (203,156).
+  The port draws its own lettering.
+- `verify_road.py` compares 248 road-only samples with 2D1F, all identical.
+  This check excludes sprites, scenery, instruments, palette and menus.
+
+## Audio
+
+03C2 reads two adjacent u16 offsets for a Sound Blaster effect.
+5B76 sends the first byte as the DSP time constant. The remaining bytes
+are unsigned mono PCM at `1000000 / (256 - constant)` Hz. The five effects
+use 4000, 8000, 50000, 8000 and 8000 Hz.
+
+57C4 reads a six-byte MUZAX entry (offset, number of instruments, decoded
+size) and decompresses one track. Entry 0 is the intro. 4E5B and 518E
+choose track 2 for menus. 029C–02C9 pick from tracks 1–9 during play.
+The remaster uses a repeatable rotation by road. Each instrument occupies
+16 bytes. At 180 Hz, 5A55 consumes command pairs until a delay. The low
+three bits of the first byte index DS:0C5B and the high nibble selects a
+voice. The second byte supplies the argument. Commands in order are delay,
+instrument, note, key off, volume, loop back, set loop and intro sync.
+5919 programs the operators, 5971 handles pitched notes and percussion,
+59CF clears a voice and 5A0D sets volume. The native mixer sends register
+writes to Nuked OPL3 in compatibility mode.
+
+## Road selection and progress
+
+5180 lays out 30 roads down two columns of 15, using GOMENU's world names.
+5251 reads one counter per road from DS:451C and displays up to seven
+markers. 030E–0362 checks whether this is the last uncompleted road.
+039C increments the counter on success. 5737 and 578C read and write 66
+bytes at DS:4516. Word 0 is the checksum from 56DF, the 16-bit sum of
+`word[i] XOR i` for i from 1 through 32. Words 1–2 hold settings and
+3–32 hold completion counts. The remaster imports valid counts once
+and saves locally without writing the DOS file.
+
+## Remaining fidelity work
+
+The DOS intro sequence (4591), exact shadow and LCD masks, EGA mode,
+PC speaker output and the original completion animation (0F05) remain
+outside the native preview.
 
 ## Corrections to earlier documents
 
@@ -135,5 +191,5 @@ Per-tick numeric comparison against the real game is the next step
   block**, bits 11–15 unused. Confirmed by the EXE (`tile & 0xF00` switch).
 - **Oxygen is seconds, fuel is rows** (AUDIT §4 left this open).
 - `DASHBRD.LZS` references pixel index 50 with a 50-entry CMAP; `CARS.LZS` is
-  77 frames of 24×30 (0–13 explosion); gauge `.DAT` state counts are 10/10/34
+  77 column-major frames of 30×24 (0–13 explosion); gauge `.DAT` state counts are 10/10/34
   by self-consistency; `TREKDAT.LZS` has a 4-byte header then LZSS.

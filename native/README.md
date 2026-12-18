@@ -1,129 +1,101 @@
-# native/ — the engine
+# Native development guide
 
-C11 + SDL3. Reads the original game data (`skyroads-dos/*.LZS`, `*.DAT`,
-`*.SND`, `LOGO.PCX`) directly; ships no assets.
-
-## Status: milestone 3 in progress — ship physics ported, demo replays to the finish
-
-Decodes every shipped data file (LZSS, CMAP/PICT images, `ROADS.LZS`,
-`LOGO.PCX`, the three gauge `.DAT` tables, `TREKDAT.LZS`) byte-identically to
-the Python reference extractor, and draws any of the 31 roads over its world
-backdrop with the dashboard and gauges. The **ship simulation is ported from
-the (DIET-unpacked) `SKYROADS.EXE`** — 36 Hz tick, tile lookup, block/pipe
-collision, the move resolver, bounce, edge slip, tile effects, fuel/oxygen,
-the Jump-O-Master — and the developers' own `DEMO.REC` replays through it to
-the finish pipe (`tests/`). The road projection is still a mathematical
-stand-in; the original stamps pre-projected polygons from `TREKDAT.LZS`, which
-is next (see `re/NOTES.md`). Ship sprite frames, sound and menus are not done.
+The [player guide](../README.md) covers installation and controls. The engine
+is C11 with an SDL3 front end. All project sources outside `main.c` are
+independent of SDL. The simulation uses the DOS integer widths and a fixed
+36 Hz step. Rendering starts with a 320×200 indexed framebuffer, displayed
+at 4:3. Scaling and filters act on the output.
 
 ## Build
 
-Inside the devcontainer (or any Linux/Windows box with CMake ≥ 3.21 and a C compiler):
+From the repository root, with the Linux development packages from the
+[devcontainer](../.devcontainer/Dockerfile) or a Windows C++ build toolchain
+that includes C11 support, run
 
 ```sh
-cmake -S native -B native/build -G Ninja
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build native/build
+ctest --test-dir native/build --output-on-failure
 ```
 
-The first configure clones and builds SDL 3 **statically**, so the resulting
-`native/build/skyroads` runs on a host that has nothing installed (X11/Wayland/GL
-are dlopen'd at runtime). Pass `-DSKYROADS_SYSTEM_SDL=ON` to link an installed
-SDL3 instead.
+The default build links SDL3 statically. To use an installed SDL3, pass
+`-DSKYROADS_SYSTEM_SDL=ON`. Set `-DSKYROADS_PREFER_STATIC_SDL=OFF` for the
+system package's default target. Supply the SDL runtime separately if you
+link it dynamically. To omit the FM emulator, pass `-DSKYROADS_MUSIC=OFF`.
+Sound effects work independently.
 
-Without CMake (e.g. a bare `zig cc` / `cc`), the headless tools need only the
-core sources:
+For an offline configuration, point `FETCHCONTENT_SOURCE_DIR_SDL3` and
+`FETCHCONTENT_SOURCE_DIR_NUKED_OPL3` at existing source trees. The revisions
+are pinned in [CMakeLists.txt](CMakeLists.txt). To use a modified emulator,
+point the second variable at the replacement and rebuild.
 
-```sh
-cc -std=c11 -Inative/src native/src/{common,lzs,pcx,roads,gauge,assets,render,game}.c \
-   native/tools/lzsinfo.c -lm -o lzsinfo
-```
-
-## Run
+## Development controls
 
 ```sh
-native/build/skyroads skyroads-dos/                  # Red Heat R1
-native/build/skyroads skyroads-dos/ --level 0        # demo road
-native/build/skyroads skyroads-dos/ --list           # level table
-native/build/skyroads skyroads-dos/ --image GOMENU.LZS       # a menu screen, own palette
-native/build/skyroads skyroads-dos/ --image INTRO.LZS:2      # record 2 of a multi-image file
+native/build/skyroads skyroads-dos/ --list
+native/build/skyroads skyroads-dos/ --roads
+native/build/skyroads skyroads-dos/ --level 5 --at 20.375
+native/build/skyroads skyroads-dos/ --level 5 --play
+native/build/skyroads skyroads-dos/ --demo --frames 440 --shot screenshot.bmp
+native/build/skyroads skyroads-dos/ --image INTRO.LZS:2
 native/build/skyroads skyroads-dos/ --image LOGO.PCX
-native/build/skyroads skyroads-dos/ --level 5 --cam 3.5,1,20 --frames 2 --shot out.bmp
-native/build/skyroads skyroads-dos/ --level 1 --play     # drive Red Heat R1
-native/build/skyroads skyroads-dos/ --demo               # watch DEMO.REC
+native/build/dumplevel skyroads-dos/ 0 /tmp/frame.ppm --demo 439
+native/build/dumplevel skyroads-dos/ --map 7 /tmp/map.ppm
 ```
 
-| Key | Action |
-| --- | --- |
-| Up / Down | Play: accelerate / brake (original keys). Free camera: move along the road |
-| Left / Right | Play: steer. Free camera: strafe |
-| Space | Jump |
-| F2 | Toggle play mode / free camera |
-| F3 | Replay the demo |
-| Q / E (R / F) | Free camera up / down |
-| Shift | Fast camera |
-| PgDn / PgUp, N / P | Next / previous road |
-| Home | Restart the road |
-| 1 / 2 / 3 | Toggle backdrop / road / dashboard |
-| I | Integer scaling |
-| F11 / F12 / Esc | Fullscreen / screenshot (BMP) / quit |
+- `--level` without `--play` opens the viewer. F2 toggles the viewer and
+  play, starting a fresh run. Up and Down scrub the road by one eighth of
+  a row. Hold Shift to step whole rows.
+- PgUp and PgDn change roads. F3 plays the demo. Keys 1, 2 and 3 toggle the
+  background, road and dashboard.
+- `--frames N` renders the initial frame, then one frame per tick. The last
+  frame is tick N−1. `--shot` alone captures the initial frame. BMP output
+  contains the indexed image converted to RGB before display scaling, or
+  the 960×600 Scale3x result. Smooth filtering runs on the display texture.
+- `--saves DIR` isolates a test profile. `--no-audio` skips the audio device.
+  For unattended work set `SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy`.
 
-The window shows the 320×200 frame at 4:3 like a VGA monitor would.
+## Verification
 
-## Regression tests
+The default CTest suite uses synthetic roads and runs the launcher with
+dummy SDL devices. To include local game data, configure again and run
 
 ```sh
-native/tools/regress.sh                 # after cmake --build native/build
-native/tests/run_traces.sh              # DEMO.REC replay + smoke runs vs tests/expected.txt
+cmake -S native -B native/build -DSKYROADS_DATA_DIR="$PWD/skyroads-dos"
+cmake --build native/build
+ctest --test-dir native/build --output-on-failure
+native/tests/run_traces.sh
+native/tools/regress.sh
 ```
 
-`tests/run_traces.sh` replays `DEMO.REC` (a per-position input recording that
-ships with the game) through the ported physics: it must complete the demo
-road in exactly 1,703 ticks with the recorded end state, and six thrust-only
-smoke runs must end exactly as recorded.
+The local suite opens every road, exercises saves and rewind, renders the
+entire demo and checks output from five sound effects and ten music streams.
+The shell scripts compare the demo and six thrust-only runs against stored
+end states, check 61 decoder outputs against the Python extractor, and render
+all roads and maps to the build directory.
 
-1. `tools/verify_extract.py` runs `lzsinfo` on every image record of every
-   `.LZS` file and on all 31 levels and compares the output byte for byte with
-   `tools/skyroads_extractor.py` (61 checks).
-2. `dumplevel` renders every road at its start position and a top-down map
-   of each into `native/build/regress/` for eyeballing / diffing between runs.
+For an independent comparison with the DOS machine code, see the
+[reference tests](tools/groundtruth/README.md). Local files, screenshots,
+unpacked executables and disassembly stay out of version control.
 
-Once the ground-truth rig (`tools/groundtruth/`) has real screenshots, the
-renders are diffed against those instead; once the physics is ported,
-`DEMO.REC` replays become the tick-exact test.
+## Source map
 
-## Layout
-
-| File | Role |
+| Path | Role |
 | --- | --- |
-| `src/lzs.c` | LZSS bit-stream decoder, CMAP/PICT record scanner (port of `tools/skyroads_extractor.py`) |
-| `src/roads.c` | `ROADS.LZS`: level table, header, 72-colour palette, tile words (corrected bit layout) |
-| `src/pcx.c` | `LOGO.PCX` |
-| `src/gauge.c` | `FUL_DISP` / `OXY_DISP` / `SPEED .DAT` needle sprites |
-| `src/assets.c` | Loads the whole data directory once ("loading data files") |
-| `src/sim.c` | **Ship simulation ported from the EXE**: tile lookup, pipe profiles, `blocked`, the move resolver, tick, Jump-O-Master, demo input decoding (addresses in comments) |
-| `src/render.c` | 8-bit paletted 320×200 framebuffer, blits, convex polygon fill, gauge stamping, the stand-in road projection, full play screen |
-| `src/game.c` | Game state: free camera / play / demo modes on the fixed 36 Hz tick, scene description |
-| `src/main.c` | SDL3 window, timing, key handling, screenshots — the only file that includes SDL |
-| `tools/dumplevel.c` | Headless renderer (PPM + palette-index PGM) and top-down maps |
-| `tools/lzsinfo.c` | Inventory of all data files, record dumps, gauge tables, tile hex dumps |
-| `tools/simtrace.c`, `tests/run_traces.sh` | Headless replay of `DEMO.REC` and thrust-only runs |
-| `tools/verify_extract.py`, `tools/regress.sh` | Decoder check against the Python extractor; render all levels |
-| `tools/groundtruth/` | DOSBox-X rig for exact screenshots of the real game |
-| `re/` | `scan.py` static analysis (capstone), Ghidra export script, `NOTES.md` |
+| `src/lzs.c`, `pcx.c`, `gauge.c`, `roads.c`, `assets.c` | Read the game directory directly |
+| `src/trekdat.c`, `render.c` | Projected spans, sprites, dashboard, palettes and Scale3x |
+| `src/sim.c`, `game.c` | DOS physics, input decoding, scene and sound events |
+| `src/audio.c` | Sound Blaster samples and the MUZAX sequencer |
+| `src/session.c`, `ui.c` | Menus, snapshot ring, save validation and indexed drawing |
+| `src/main.c` | SDL window, timing, file picker, devices and profile storage |
+| `tools/dumplevel.c`, `lzsinfo.c`, `simtrace.c` | Headless inspection and replay |
+| `re/` | [Current findings](re/NOTES.md), static scanner and Ghidra export |
 
-## Design rules (read before adding code)
+## Design rules
 
-1. **Faithful first.** No gameplay behaviour goes in until it is traced in
-   `SKYROADS.EXE` and documented in `re/NOTES.md` with its address. Enhancements
-   come after the renderer is pixel-exact against the real game, and always
-   behind an option.
-2. **Deterministic simulation.** Game state lives in plain structs, integer
-   only with the original's widths (16-bit x/y, 32-bit speed/z), fixed 36 Hz
-   tick, no floats, no pointers inside state. This is what makes rewind,
-   save-anywhere, ghosts and lockstep multiplayer one mechanism. (The stand-in
-   renderer uses doubles; it is not state and will be replaced by the TREKDAT
-   tables.)
-3. **8-bit paletted framebuffer.** All drawing is palette indices; colour is
-   applied once per frame. Palette tricks (intro cycling, fades) stay exact.
-4. **Platform code only in `main.c`.** Everything else is pure C with no SDL
-   dependency so it can be unit-tested and compiled with Emscripten.
+Keep the DOS simulation pointer-free, deterministic and integer-only.
+Document each original behavior with an address in `re/NOTES.md` before
+changing gameplay. Keep enhancements optional and out of the tick. Preserve
+the original frame for comparisons, with all game drawing using palette
+indices. Keep SDL calls in `main.c`. Run the trace, decoder and reference
+comparisons when changing the simulation or road renderer.

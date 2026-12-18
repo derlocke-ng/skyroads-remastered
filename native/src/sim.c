@@ -152,20 +152,20 @@ static void clamp_speed(sr_ship *s) {
 /* func_1B49: floor colour effects (nibble = palette entry - 1). */
 static void tile_effect(sr_ship *s, u16 tile) {
     switch (tile & 0xF) {
-    case 0x2: /* sticky */
+    case SR_FLOOR_STICKY:
         if (s->dead == 0) s->speed -= TILE_SPEED;
         break;
-    case 0x9: /* supplies */
+    case SR_FLOOR_SUPPLIES:
         if (s->state == 0) {
             if (s->fuel < 0x6978 || s->oxygen < 0x6978) sfx(s, SR_SFX_SUPPLIES);
             s->fuel = RES_FULL;
             s->oxygen = RES_FULL;
         }
         break;
-    case 0xA: /* boost */
+    case SR_FLOOR_BOOST:
         if (s->dead == 0) s->speed += TILE_SPEED;
         break;
-    case 0xC: /* burning */
+    case SR_FLOOR_BURNING:
         if (s->state == 0) s->state = SR_STATE_BURNED;
         if (s->dead == 0) s->dead = 1;
         sfx(s, SR_SFX_EXPLODE);
@@ -183,7 +183,7 @@ static int deadly(const sr_level *lv, i32 z, u16 x) {
     if (hi != 0) t >>= 4;
     u16 nib = t & 0xF;
     if (nib == 0 && hi == 0) return 1;
-    return nib == 0xC;
+    return nib == SR_FLOOR_BURNING;
 }
 
 /* func_1CCD: fly the rest of the jump with these parameters; 1 if it lands on a safe tile. */
@@ -269,8 +269,8 @@ int sr_sim_tick(sr_ship *s, const sr_level *lv, sr_input in) {
             else tile = 0;
         }
         tile_effect(s, tile);
-        s->slippery = (tile & 0xF) == 8;
-        s->sticky = (tile & 0xF) == 2;
+        s->slippery = (tile & 0xF) == SR_FLOOR_SLIPPERY;
+        s->sticky = (tile & 0xF) == SR_FLOOR_STICKY;
     } else {
         s->sticky = 0;
     }

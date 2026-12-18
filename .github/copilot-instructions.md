@@ -38,31 +38,22 @@ C decoders against it.
 | LZSS | 3-byte header (count bits, short-dist bits, long-dist extra bits), **MSB-first** bit stream: `0` short ref, `10` long ref, `11` literal. |
 | `ROADS.LZS` | Table of (u16 offset, u16 decompressed size); per level u16 gravity (display = (raw−3)×100), u16 fuel, u16 oxygen, 72×RGB palette, LZSS tile words. |
 | Tile word | bits 0–3 floor colour (0 = gap), 4–7 top colour override, **bit 8 tunnel, bit 9 half block, bit 10 full block**, 11–15 unused. |
-| Level palette | 1 black; 2–16 floor top; 17–31 front; 32–46 right; 47–61 left; 62–66 top block top/front/right/left/inside; 67–72 pipe. Special floors: 3 sticky, 9 slippery, 10 supplies, 11 boost, 13 burning. |
+| Level palette | 1 black; 2–16 floor top; 17–31 front; 32–46 right; 47–61 left; 62–66 top block top/front/right/left/inside; 67–72 pipe. Special floors: 2 sticky, 8 slippery, 9 supplies, 10 boost, 12 burning. |
 | `*_DISP.DAT`, `SPEED.DAT` | u16 offsets (count by self-consistency: 10/10/34) then per state u16 VGA offset, u8 w, u8 h, mask 0/1/2. |
-| `CARS.LZS` | 24×2310 sheet = 77 frames of 24×30. |
-| `TREKDAT.LZS` | u16 size (24,716), u16 18,072, LZSS; 312 draw lists = 52 depths × 6 faces. Not decoded. |
-| `SFX.SND` | 12-byte offset header + 8-bit unsigned PCM 11,025 Hz (5 effects). `INTRO.SND` raw PCM. |
-| `MUZAX.LZS` | OPL2 music, 9 tracks; format unknown. |
-| `DEMO.REC` | One input byte per 1/40 row of the demo road, index `z*40>>16`: bits 0–1 thrust+1, 2–3 lateral+1, 4 jump (idle = 0x05). |
-| `SKYROADS.CFG` | 66 bytes: settings + road completion flags. |
+| `CARS.LZS` | 24×2310 sheet = 77 column-major frames of 30×24. |
+| `TREKDAT.LZS` | 8 phases, each with expanded size, decoded size and LZSS data. 52 entries, 6 groups, 1,040 lists per phase. |
+| `SFX.SND` | 12-byte offset table, 5 effects with a DSP time constant followed by unsigned PCM. `INTRO.SND` raw PCM. |
+| `MUZAX.LZS` | 10 compressed tracks, 16-byte instruments and 180 Hz commands. |
+| `DEMO.REC` | One input byte per 1/40 row of the demo road, index `z / 0x666`: bits 0–1 thrust+1, 2–3 lateral+1, 4 jump (idle = 0x05). |
+| `SKYROADS.CFG` | 66 bytes with checksum, settings and 30 road completion counts. |
 | `LOGO.PCX` | PCX v5, 8 bpp, RLE, 256-colour palette. |
 
-## Engine layout (`native/`)
+## Engine layout
 
-```
-src/common.c   file IO, logging, LE readers        src/render.c  8-bit framebuffer, blits, poly fill,
-src/lzs.c      LZSS + CMAP/PICT scanner                          gauges, stand-in road projection, scene
-src/roads.c    ROADS.LZS                            src/game.c    sim state + fixed tick (free camera)
-src/pcx.c      LOGO.PCX                             src/main.c    SDL3 front-end (only SDL user)
-src/gauge.c    gauge .DAT tables                    tools/        dumplevel, lzsinfo, verify_extract.py,
-src/assets.c   loads the game directory                           simtrace, regress.sh, groundtruth/
-src/sim.c      ship physics ported from the EXE     tests/        run_traces.sh + expected.txt
-                                                    re/           scan.py, Ghidra script, NOTES.md
-```
-
-Palette banks in the framebuffer (`render.h`): level 0–71, world 72–185, dashboard
-186–235, cars 236–255 — an assumption until the EXE's DAC writes are read.
+See [the native guide](../native/README.md) for the module map and test
+commands. The palette starts at 0 for roads, 72 for cars, 92 for the
+dashboard and 142 for the world. The UI temporarily reserves 248–255.
+The C renderer uses the original TREKDAT spans.
 
 ## Coding rules
 
@@ -82,6 +73,6 @@ Palette banks in the framebuffer (`render.h`): level 0–71, world 72–185, das
 
 ```sh
 cmake -S native -B native/build -G Ninja && cmake --build native/build
-native/build/skyroads skyroads-dos/            # viewer; --help for options
+native/build/skyroads skyroads-dos/            # title screen, --help for options
 native/tools/regress.sh                        # decoder checks + render all levels
 ```

@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-void sr_fb_clear(sr_fb *fb, u8 c) { memset(fb->px, c, sizeof fb->px); }
+void sr_fb_clear(sr_fb *fb, u8 c) {
+    memset(fb->px, c, sizeof fb->px);
+}
 
 void sr_fb_set_pal(sr_fb *fb, int base, const u8 (*pal)[3], int n) {
     for (int i = 0; i < n && base + i < 256; i++) {
@@ -18,8 +20,7 @@ void sr_fb_set_image_pal(sr_fb *fb, int base, const sr_image *img) {
     if (img) sr_fb_set_pal(fb, base, img->pal, img->ncolors);
 }
 
-void sr_fb_to_xrgb(const sr_fb *fb, u32 *out) {
-    u32 lut[256];
+static void palette_lut(const sr_fb *fb, u32 lut[256]) {
     for (int i = 0; i < 256; i++) {
         /* 6-bit DAC -> 8-bit, the usual (v << 2) | (v >> 4) expansion */
         u32 r = fb->pal[i][0], g = fb->pal[i][1], b = fb->pal[i][2];
@@ -28,7 +29,43 @@ void sr_fb_to_xrgb(const sr_fb *fb, u32 *out) {
         b = (b << 2) | (b >> 4);
         lut[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
     }
-    for (size_t i = 0; i < sizeof fb->px; i++) out[i] = lut[fb->px[i]];
+}
+
+void sr_fb_to_xrgb(const sr_fb *fb, u32 *out) {
+    u32 lut[256];
+    palette_lut(fb, lut);
+    for (size_t i = 0; i < sizeof fb->px; i++)
+        out[i] = lut[fb->px[i]];
+}
+
+/* Scale3x on the original indices, with edge replication. The source framebuffer
+ * is never changed, so the exact same frame is available to the regression tools. */
+void sr_scale3x(const sr_fb *fb, u32 *out) {
+    u32 lut[256];
+    palette_lut(fb, lut);
+    const int stride = SR_SCREEN_W * 3;
+    for (int y = 0; y < SR_SCREEN_H; y++) {
+        const u8 *mid = fb->px + y * SR_SCREEN_W;
+        const u8 *top = y ? mid - SR_SCREEN_W : mid;
+        const u8 *bot = y + 1 < SR_SCREEN_H ? mid + SR_SCREEN_W : mid;
+        for (int x = 0; x < SR_SCREEN_W; x++) {
+            int l = x ? x - 1 : x, r = x + 1 < SR_SCREEN_W ? x + 1 : x;
+            u8 a = top[l], b = top[x], c = top[r], d = mid[l], e = mid[x], f = mid[r];
+            u8 g = bot[l], h = bot[x], i = bot[r];
+            u32 *p = out + (y * stride + x) * 3;
+            for (int j = 0; j < 3; j++)
+                p[j * stride] = p[j * stride + 1] = p[j * stride + 2] = lut[e];
+            if (b == h || d == f) continue;
+            if (d == b) p[0] = lut[d];
+            if ((d == b && e != c) || (b == f && e != a)) p[1] = lut[b];
+            if (b == f) p[2] = lut[f];
+            if ((d == b && e != g) || (d == h && e != a)) p[stride] = lut[d];
+            if ((b == f && e != i) || (h == f && e != c)) p[stride + 2] = lut[f];
+            if (d == h) p[2 * stride] = lut[d];
+            if ((d == h && e != i) || (h == f && e != g)) p[2 * stride + 1] = lut[h];
+            if (h == f) p[2 * stride + 2] = lut[f];
+        }
+    }
 }
 
 void sr_fb_blit_sub(sr_fb *fb, const sr_image *img, int sx, int sy, int w, int h, int x, int y, int palbase,
@@ -56,7 +93,8 @@ void sr_fb_fill_rect(sr_fb *fb, int x, int y, int w, int h, u8 c) {
     int x1 = x + w > SR_SCREEN_W ? SR_SCREEN_W : x + w;
     int y1 = y + h > SR_SCREEN_H ? SR_SCREEN_H : y + h;
     for (int j = y0; j < y1; j++)
-        for (int i = x0; i < x1; i++) fb->px[j * SR_SCREEN_W + i] = c;
+        for (int i = x0; i < x1; i++)
+            fb->px[j * SR_SCREEN_W + i] = c;
 }
 
 void sr_fb_draw_gauge(sr_fb *fb, const sr_gauge *g, int state, u8 c1, u8 c2) {
@@ -76,7 +114,8 @@ void sr_fb_draw_gauge(sr_fb *fb, const sr_gauge *g, int state, u8 c1, u8 c2) {
 
 void sr_fb_blit_car(sr_fb *fb, const sr_image *cars, int frame, int x, int y) {
     if (!cars || !cars->pix || frame < 0 || frame >= SR_CAR_FRAMES ||
-        (size_t)cars->w * cars->h < (size_t)(frame + 1) * SR_CAR_FRAME_W * SR_CAR_FRAME_H) return;
+        (size_t)cars->w * cars->h < (size_t)(frame + 1) * SR_CAR_FRAME_W * SR_CAR_FRAME_H)
+        return;
     const u8 *src = cars->pix + (size_t)frame * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
     for (int c = 0; c < SR_CAR_DRAW_W; c++)
         for (int r = 0; r < SR_CAR_FRAME_H; r++) {
@@ -91,13 +130,14 @@ void sr_fb_blit_car(sr_fb *fb, const sr_image *cars, int frame, int x, int y) {
 
 /* DS:0352: list colour -> DAC index for the normal (left) and mirrored (right) filler. */
 static const u8 colour_map[74][2] = {
-    {0, 0},   {1, 1},   {2, 2},   {3, 3},   {4, 4},   {5, 5},   {6, 6},   {7, 7},   {8, 8},   {9, 9},   {10, 10},
-    {11, 11}, {12, 12}, {13, 13}, {14, 14}, {15, 15}, {16, 16}, {17, 17}, {18, 18}, {19, 19}, {20, 20}, {21, 21},
-    {22, 22}, {23, 23}, {24, 24}, {25, 25}, {26, 26}, {27, 27}, {28, 28}, {29, 29}, {30, 30}, {31, 46}, {32, 47},
-    {33, 48}, {34, 49}, {35, 50}, {36, 51}, {37, 52}, {38, 53}, {39, 54}, {40, 55}, {41, 56}, {42, 57}, {43, 58},
-    {44, 59}, {45, 60}, {46, 0},  {47, 0},  {48, 0},  {49, 0},  {50, 0},  {51, 0},  {52, 0},  {53, 0},  {54, 0},
-    {55, 0},  {56, 0},  {57, 0},  {58, 0},  {59, 0},  {60, 0},  {61, 61}, {62, 62}, {63, 64}, {64, 0},  {65, 65},
-    {66, 66}, {67, 67}, {71, 70}, {70, 69}, {69, 68}, {68, 69}, {69, 70}, {70, 71}};
+    {0, 0},   {1, 1},   {2, 2},   {3, 3},   {4, 4},   {5, 5},   {6, 6},   {7, 7},   {8, 8},   {9, 9},
+    {10, 10}, {11, 11}, {12, 12}, {13, 13}, {14, 14}, {15, 15}, {16, 16}, {17, 17}, {18, 18}, {19, 19},
+    {20, 20}, {21, 21}, {22, 22}, {23, 23}, {24, 24}, {25, 25}, {26, 26}, {27, 27}, {28, 28}, {29, 29},
+    {30, 30}, {31, 46}, {32, 47}, {33, 48}, {34, 49}, {35, 50}, {36, 51}, {37, 52}, {38, 53}, {39, 54},
+    {40, 55}, {41, 56}, {42, 57}, {43, 58}, {44, 59}, {45, 60}, {46, 0},  {47, 0},  {48, 0},  {49, 0},
+    {50, 0},  {51, 0},  {52, 0},  {53, 0},  {54, 0},  {55, 0},  {56, 0},  {57, 0},  {58, 0},  {59, 0},
+    {60, 0},  {61, 61}, {62, 62}, {63, 64}, {64, 0},  {65, 65}, {66, 66}, {67, 67}, {71, 70}, {70, 69},
+    {69, 68}, {68, 69}, {69, 70}, {70, 71}};
 
 typedef struct {
     sr_fb *fb;
@@ -158,7 +198,8 @@ static void draw_tile(roadctx *c, const u16 *e) {
         draw_floor(c, e);
         if (nearhi < 1) fill(c, e[1], 0x43);
         k = e[4];
-        for (int i = 0; i < 6; i++) fill(c, k++, -1);
+        for (int i = 0; i < 6; i++)
+            fill(c, k++, -1);
         if (nearhi < 1) {
             fill(c, k++, -1);
             fill(c, k, -1);
@@ -233,8 +274,9 @@ static void draw_row(roadctx *c, int entry0) {
 /* func_33FD shades floor and block tops. Project the player's own sprite
  * into the nine-row footprint, since the DOS shadow masks live in the EXE. */
 static void draw_shadow(sr_fb *fb, const sr_scene *s, const sr_image *cars) {
-    if (s->shadow < 0 || s->shadow >= 25 || s->ship_frame < 0 || s->ship_frame >= SR_CAR_FRAMES ||
-        !cars || !cars->pix || cars->w * cars->h < SR_CAR_FRAMES * SR_CAR_FRAME_W * SR_CAR_FRAME_H) return;
+    if (s->shadow < 0 || s->shadow >= 25 || s->ship_frame < 0 || s->ship_frame >= SR_CAR_FRAMES || !cars ||
+        !cars->pix || cars->w * cars->h < SR_CAR_FRAMES * SR_CAR_FRAME_W * SR_CAR_FRAME_H)
+        return;
     const u8 *src = cars->pix + s->ship_frame * SR_CAR_FRAME_W * SR_CAR_FRAME_H;
     int scale = 5 - s->shadow / 5;
     for (int i = 0; i < SR_CAR_DRAW_W; i++) {
@@ -245,13 +287,16 @@ static void draw_shadow(sr_fb *fb, const sr_scene *s, const sr_image *cars) {
             int y = s->ship_y + 20 + s->shadow + (j - 15) * scale / 10;
             if (y < 0 || y >= SR_WORLD_H) continue;
             u8 *p = &fb->px[y * SR_SCREEN_W + x];
-            if (*p == 61) *p = 64;
-            else if (*p > 0 && *p < 16) *p += 45;
+            if (*p == 61)
+                *p = 64;
+            else if (*p > 0 && *p < 16)
+                *p += 45;
         }
     }
 }
 
-void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_trekdat *trek, const sr_scene *s, const sr_image *cars) {
+void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_trekdat *trek, const sr_scene *s,
+                    const sr_image *cars) {
     if (!trek->loaded || s->z < 0) return;
     u32 z8 = (u32)s->z >> 13;
     int ship_row = (int)(z8 >> 3);
@@ -274,7 +319,8 @@ void sr_render_road(sr_fb *fb, const sr_level *lv, const sr_trekdat *trek, const
 
 void sr_scene_palette(sr_fb *fb, const sr_assets *a, int level) {
     memset(fb->pal, 0, sizeof fb->pal);
-    if (level >= 0 && level < a->nlevels) sr_fb_set_pal(fb, SR_PALBASE_LEVEL, a->level[level].pal, SR_PAL_COUNT);
+    if (level >= 0 && level < a->nlevels)
+        sr_fb_set_pal(fb, SR_PALBASE_LEVEL, a->level[level].pal, SR_PAL_COUNT);
     int w = sr_level_world(level);
     sr_fb_set_image_pal(fb, SR_PALBASE_WORLD, sr_imageset_first(&a->world[w]));
     sr_fb_set_image_pal(fb, SR_PALBASE_DASH, sr_imageset_first(&a->dashboard));
@@ -297,7 +343,8 @@ static void instruments(sr_fb *fb, const sr_level *lv, const sr_scene *s) {
     }
     if (s->assist) {
         /* 26x5 LCD reads IN USE when Jump-O-Master intervenes. */
-        static const u8 strokes[5][5] = {{8,8,8,8,8},{14,9,9,9,9},{9,9,9,9,15},{15,8,15,1,15},{15,8,14,8,15}};
+        static const u8 strokes[5][5] = {
+            {8, 8, 8, 8, 8}, {14, 9, 9, 9, 9}, {9, 9, 9, 9, 15}, {15, 8, 15, 1, 15}, {15, 8, 14, 8, 15}};
         static const int dx[] = {0, 2, 12, 17, 22};
         sr_fb_fill_rect(fb, 203, 156, 26, 5, 98);
         for (int i = 0; i < 5; i++)
@@ -311,8 +358,10 @@ static void instruments(sr_fb *fb, const sr_level *lv, const sr_scene *s) {
     for (int x = 42; x < 71 && x - 42 < progress; x++) {
         u8 colour = fb->px[143 * 320 + x];
         int y = 143;
-        while (y > SR_DASH_Y && fb->px[(y - 1) * 320 + x] == colour) y--;
-        for (; y < 200 && fb->px[y * 320 + x] == colour; y++) fb->px[y * 320 + x] = 96;
+        while (y > SR_DASH_Y && fb->px[(y - 1) * 320 + x] == colour)
+            y--;
+        for (; y < 200 && fb->px[y * 320 + x] == colour; y++)
+            fb->px[y * 320 + x] = 96;
     }
     if (s->warning == SR_STATE_NO_FUEL || s->warning == SR_STATE_NO_OXYGEN) {
         int fuel = s->warning == SR_STATE_NO_FUEL;
@@ -341,9 +390,12 @@ void sr_render_scene(sr_fb *fb, const sr_assets *a, const sr_scene *s) {
     if (s->show_dash && s->level >= 0 && s->level < a->nlevels) {
         sr_fb_blit(fb, sr_imageset_first(&a->dashboard), 0, SR_DASH_Y, SR_PALBASE_DASH, 0);
         /* Each entry is one additional segment, not a whole needle (func_12F8). */
-        for (int i = 0; i <= s->fuel_state; i++) sr_fb_draw_gauge(fb, &a->fuel, i, 94, 95);
-        for (int i = 0; i <= s->oxy_state; i++) sr_fb_draw_gauge(fb, &a->oxygen, i, 94, 95);
-        for (int i = 0; i <= s->speed_state; i++) sr_fb_draw_gauge(fb, &a->speed, i, 94, 95);
+        for (int i = 0; i <= s->fuel_state; i++)
+            sr_fb_draw_gauge(fb, &a->fuel, i, 94, 95);
+        for (int i = 0; i <= s->oxy_state; i++)
+            sr_fb_draw_gauge(fb, &a->oxygen, i, 94, 95);
+        for (int i = 0; i <= s->speed_state; i++)
+            sr_fb_draw_gauge(fb, &a->speed, i, 94, 95);
         instruments(fb, &a->level[s->level], s);
     }
 }

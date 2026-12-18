@@ -1,22 +1,35 @@
-# Ground truth from the original game, unattended
+# Check against the DOS executable
 
-Reference screenshots (and later per-tick state traces) from the real DOS
-game, without anyone playing it. Everything runs headless in the devcontainer
-image (`dosbox-x` + `Xvfb` + `xdotool`); the DOSBox-X window is a 2x
-pixel-replicated 320x200 frame, sampled back to exact pixels.
+## Direct comparisons
 
-## Why SkyRoads is a good candidate
+Use the local game directory and the 30,588-byte unpacked executable described
+in [the notes](../../re/NOTES.md). Install Python's `unicorn` package for these
+two tests. From the repository root run
 
-- **`DEMO.REC` is a per-tick input recording** (6,398 bytes, one byte per
-  tick) that the game replays on the demo road when the main menu idles.
-  Once the physics is ported, feeding the same bytes into the engine must
-  reproduce the demo tick for tick — the SkyRoads equivalent of the trace
-  files in `../../tests/`.
-- The game paces itself on the VGA vertical retrace, so with fixed cycles
-  DOSBox-X runs it deterministically.
-- `SKYROADS.EXE` is a tiny 18 KB real-mode binary: patching a tick hook that
-  dumps ship state is feasible (see `patch_trace.py` in the asterix repo for
-  the approach).
+```sh
+python3 native/tools/groundtruth/verify_sim.py native/build skyroads-dos
+python3 native/tools/groundtruth/verify_road.py native/build skyroads-dos
+```
+
+- `verify_sim.py` runs the original initializer and 36 Hz tick body, including
+  the demo input reader. It stops before the finish animation and omits the
+  sound hardware. The test compares 15 values with `simtrace --numeric` on
+  every tick, including the final tick.
+- `verify_road.py` runs the original TREKDAT expansion and VGA road routines.
+  It skips the sprite and dirty rectangle copies. For each of 31 roads it
+  compares eight samples across the length of the road, one per projection
+  phase, against the raw palette indices from `dumplevel`. The top 138 rows
+  include the corners behind the dashboard.
+
+These tests use isolated 16-bit CPU emulation for the reference routines.
+The player application uses native code only. Neither test writes to the
+original game folder.
+
+## Full-screen integration with DOSBox-X
+
+The existing DOSBox-X rig in the devcontainer uses Xvfb and xdotool for
+unattended screen capture. The DOSBox-X window is a 2× pixel-replicated
+320×200 frame, sampled back to exact pixels.
 
 ## Use
 
@@ -34,7 +47,7 @@ rig). Put a main-menu reference in `native/re/gt/ref/menu.png` to get through
 the variable-length intro with `until:`.
 
 Compare against the engine with `diff.py real.png ours.bmp out.png --skip-hud`
-(`ours.bmp` from `skyroads skyroads-dos --level L --cam X,Y,Z --frames 2 --shot ours.bmp`;
+(`ours.bmp` from `skyroads skyroads-dos --level L --at Z --frames 2 --shot ours.bmp`;
 `--skip-hud` ignores the dashboard rows 129–199).
 
 ## Still to work out

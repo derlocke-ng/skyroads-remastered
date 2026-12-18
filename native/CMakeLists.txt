@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 project(skyroads C)
 
 set(CMAKE_C_STANDARD 11)
@@ -57,13 +60,15 @@ add_library(srcore STATIC
   src/sim.c
   src/game.c
   src/audio.c
+  src/session.c
+  src/ui.c
 )
 target_include_directories(srcore PUBLIC src)
 
 if(SKYROADS_MUSIC)
   FetchContent_Declare(nuked_opl3
     URL https://codeload.github.com/nukeykt/Nuked-OPL3/tar.gz/267ec689abd2792469698a85bec1ebb4d57254ce
-    URL_HASH SHA256=0718015e55df5be039a6539c49dc2cbe60285009a4c165ed6cdbb220973f295f7
+    URL_HASH SHA256=718015e55df5be039a6539c49dc2cbe60285009a4c165ed6cdbb220973f295f7
   )
   FetchContent_MakeAvailable(nuked_opl3)
   add_library(opl3 STATIC ${nuked_opl3_SOURCE_DIR}/opl3.c)
@@ -75,6 +80,14 @@ endif()
 
 add_executable(skyroads src/main.c)
 target_link_libraries(skyroads PRIVATE srcore skyroads_sdl)
+install(TARGETS skyroads RUNTIME DESTINATION .)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../README.md" DESTINATION .)
+if(NOT SKYROADS_SYSTEM_SDL)
+  install(FILES "${sdl3_SOURCE_DIR}/LICENSE.txt" DESTINATION . RENAME LICENSE-SDL3.txt)
+endif()
+if(SKYROADS_MUSIC)
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-Nuked-OPL3.txt" DESTINATION .)
+endif()
 
 # Headless tools: renderer for regression diffs, data file inspector.
 add_executable(dumplevel tools/dumplevel.c)
@@ -87,7 +100,25 @@ target_link_libraries(lzsinfo PRIVATE srcore)
 add_executable(simtrace tools/simtrace.c)
 target_link_libraries(simtrace PRIVATE srcore)
 
-foreach(t srcore skyroads dumplevel lzsinfo simtrace)
+include(CTest)
+set(SKYROADS_DATA_DIR "" CACHE PATH "Optional DOS folder for local integration tests")
+if(BUILD_TESTING)
+  add_executable(session_test tests/session_test.c)
+  target_link_libraries(session_test PRIVATE srcore)
+  add_test(NAME session COMMAND session_test)
+  add_test(NAME launcher COMMAND skyroads --saves test-save --frames 2 --shot launcher.bmp)
+  set_tests_properties(launcher PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+  if(SKYROADS_DATA_DIR)
+    add_test(NAME game_data COMMAND session_test "${SKYROADS_DATA_DIR}")
+    add_test(NAME demo COMMAND skyroads "${SKYROADS_DATA_DIR}" --saves test-save --demo --frames 24 --shot demo.bmp)
+    set_tests_properties(demo PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+  endif()
+endif()
+
+foreach(t srcore skyroads dumplevel lzsinfo simtrace session_test)
+  if(NOT TARGET ${t})
+    continue()
+  endif()
   if(MSVC)
     target_compile_options(${t} PRIVATE /W4)
   else()

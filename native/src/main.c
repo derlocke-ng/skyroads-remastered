@@ -1,9 +1,4 @@
-/*
- * SkyRoads — SDL3 front-end. The only file that touches SDL.
- *
- *   skyroads <gamedir> [--level N] [--play|--demo] [--image FILE[:REC]] [--scale N]
- *            [--shot out.bmp] [--at ROW] [--frames N] [--list]
- */
+/* Native front end. SDL owns the clock, input, display, file dialog and audio device. */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
@@ -11,80 +6,94 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "assets.h"
-#include "game.h"
+#include "audio.h"
 #include "pcx.h"
-#include "render.h"
+#include "ui.h"
 
 typedef struct {
-    const char *dir;
-    int level;
-    int mode;
-    const char *image;
-    int image_rec;
-    int scale;
-    const char *shot;
-    int frames;
-    int list;
-    double at;
-    int have_at;
+    const char *dir, *shot, *image, *saves;
+    int level, mode, scale, frames, list, rec, filter;
+    double row;
+    bool muted, roads;
 } options;
 
 static void usage(void) {
-    fputs("usage: skyroads <gamedir> [options]\n"
-          "  --level N        start on level N (0 = demo road, 1 = Red Heat R1, ...)\n"
-          "  --play           start in play mode (F2 toggles play / free camera)\n"
-          "  --demo           replay DEMO.REC on the demo road\n"
-          "  --image FILE[:R] show record R of an .LZS image file (or LOGO.PCX) full screen\n"
-          "  --at ROW         viewer: look from this row (fractions allowed)\n"
-          "  --frames N       render N frames then quit (with --shot: save the last one)\n"
-          "  --shot FILE.bmp  write a screenshot\n"
-          "  --scale N        initial window scale (default 3)\n"
-          "  --list           print the level table and quit\n",
-          stderr);
+    puts("usage: skyroads [gamedir or ROADS.LZS] [options]\n"
+         "  No arguments     open the game or choose a data folder\n"
+         "  --roads          show the road selector\n"
+         "  --play           start driving (default level 1)\n"
+         "  --level N        choose a road, 0 to 30 (viewer unless --play)\n"
+         "  --at ROW         viewer position, fractions allowed\n"
+         "  --demo           watch DEMO.REC\n"
+         "  --list           list roads and quit\n"
+         "  --image FILE[:N] inspect an image record or LOGO.PCX\n"
+         "  --scale N        window scale (default 3)\n"
+         "  --filter NAME    sharp, smooth or scale3x\n"
+         "  --no-audio       do not open the sound device\n"
+         "  --saves DIR      use this directory for settings and saves\n"
+         "  --frames N       show N frames at one frame per tick, then quit\n"
+         "  --shot FILE.bmp  save the last frame (or one frame if used alone)");
 }
 
 static int parse_args(int argc, char **argv, options *o) {
-    memset(o, 0, sizeof *o);
-    o->scale = 3;
-    o->level = 1;
-    o->frames = -1;
+    *o = (options){.level = 1, .mode = -1, .scale = 3, .frames = -1, .filter = -1, .row = 3};
     for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        if (!strcmp(a, "--level") && i + 1 < argc) o->level = atoi(argv[++i]);
-        else if (!strcmp(a, "--play")) o->mode = SR_MODE_PLAY;
-        else if (!strcmp(a, "--demo")) {
+        char *arg = argv[i];
+        if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) {
+            usage();
+            return 0;
+        } else if (!strcmp(arg, "--play"))
+            o->mode = SR_MODE_PLAY;
+        else if (!strcmp(arg, "--list"))
+            o->list = 1;
+        else if (!strcmp(arg, "--roads"))
+            o->roads = true;
+        else if (!strcmp(arg, "--no-audio"))
+            o->muted = true;
+        else if (!strcmp(arg, "--demo"))
             o->mode = SR_MODE_DEMO;
-            o->level = 0;
-        }
-        else if (!strcmp(a, "--image") && i + 1 < argc) {
-            o->image = argv[++i];
-            char *colon = strrchr(o->image, ':');
+        else if (*arg != '-' && !o->dir)
+            o->dir = arg;
+        else if (i + 1 >= argc)
+            return -1;
+        else if (!strcmp(arg, "--level"))
+            o->level = atoi(argv[++i]);
+        else if (!strcmp(arg, "--at"))
+            o->row = atof(argv[++i]);
+        else if (!strcmp(arg, "--frames"))
+            o->frames = atoi(argv[++i]);
+        else if (!strcmp(arg, "--scale"))
+            o->scale = atoi(argv[++i]);
+        else if (!strcmp(arg, "--saves"))
+            o->saves = argv[++i];
+        else if (!strcmp(arg, "--shot"))
+            o->shot = argv[++i];
+        else if (!strcmp(arg, "--filter")) {
+            const char *name = argv[++i];
+            if (!SDL_strcasecmp(name, "sharp"))
+                o->filter = SR_SHARP;
+            else if (!SDL_strcasecmp(name, "smooth"))
+                o->filter = SR_SMOOTH;
+            else if (!SDL_strcasecmp(name, "scale3x"))
+                o->filter = SR_SCALE3X;
+            else
+                return -1;
+        } else if (!strcmp(arg, "--image")) {
+            char *name = argv[++i], *colon = strrchr(name, ':');
             if (colon) {
                 *colon = 0;
-                o->image_rec = atoi(colon + 1);
+                o->rec = atoi(colon + 1);
             }
-        } else if (!strcmp(a, "--scale") && i + 1 < argc) o->scale = atoi(argv[++i]);
-        else if (!strcmp(a, "--shot") && i + 1 < argc) o->shot = argv[++i];
-        else if (!strcmp(a, "--frames") && i + 1 < argc) o->frames = atoi(argv[++i]);
-        else if (!strcmp(a, "--at") && i + 1 < argc) {
-            o->at = atof(argv[++i]);
-            o->have_at = 1;
-        } else if (!strcmp(a, "--list")) o->list = 1;
-        else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
-            usage();
-            return 0;
-        } else if (a[0] == '-') {
-            fprintf(stderr, "unknown option %s\n", a);
-            usage();
-            return 0;
-        } else o->dir = a;
+            o->image = name;
+        } else
+            return -1;
+        if ((!strcmp(arg, "--level") || !strcmp(arg, "--at")) && o->mode < 0) o->mode = SR_MODE_FLY;
     }
-    if (o->scale < 1) o->scale = 1;
-    if (!o->dir) {
-        usage();
-        return 0;
-    }
+    if (o->shot && o->frames < 0) o->frames = 1;
+    if (o->mode == SR_MODE_DEMO) o->level = 0;
+    if (o->scale < 1 || o->scale > 16 || !(o->row >= 0 && o->row <= SR_MAX_ROWS) || o->level < 0 ||
+        o->level > 30 || o->frames < -1)
+        return -1;
     return 1;
 }
 
@@ -94,93 +103,78 @@ typedef struct {
     SDL_Texture *tex;
     sr_fb fb;
     u32 *rgb;
-    bool fullscreen;
-    bool integer;
+    int factor, filter, integer, fullscreen;
 } video;
 
-static bool video_init(video *v, int scale) {
-    memset(v, 0, sizeof *v);
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        sr_warn("SDL_Init: %s", SDL_GetError());
-        return false;
+static int video_apply(video *v, const sr_profile *p) {
+    if (p->fullscreen != v->fullscreen) {
+        SDL_SetWindowFullscreen(v->win, p->fullscreen != 0);
+        v->fullscreen = p->fullscreen;
     }
-    if (!SDL_CreateWindowAndRenderer("SkyRoads", SR_SCREEN_W * scale, SR_SCREEN_H * scale * 6 / 5,
-                                     SDL_WINDOW_RESIZABLE, &v->win, &v->ren)) {
-        sr_warn("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
-        return false;
+    if (p->integer != v->integer) {
+        SDL_SetRenderLogicalPresentation(v->ren, 320, 240,
+                                         p->integer ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
+                                                    : SDL_LOGICAL_PRESENTATION_LETTERBOX);
+        v->integer = p->integer;
     }
+    if (p->filter != v->filter) {
+        if (v->tex) SDL_DestroyTexture(v->tex);
+        v->factor = p->filter == SR_SCALE3X ? 3 : 1;
+        v->tex = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                   320 * v->factor, 200 * v->factor);
+        if (!v->tex) return 0;
+        SDL_SetTextureScaleMode(v->tex,
+                                p->filter == SR_SMOOTH ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        v->filter = p->filter;
+    }
+    return 1;
+}
+
+static int video_init(video *v, int scale) {
+    v->integer = v->filter = -1;
+    if (!SDL_Init(SDL_INIT_VIDEO) ||
+        !SDL_CreateWindowAndRenderer("SkyRoads Remastered", 320 * scale, 240 * scale, SDL_WINDOW_RESIZABLE,
+                                     &v->win, &v->ren))
+        return 0;
+    SDL_SetWindowMinimumSize(v->win, 320, 240);
     SDL_SetRenderVSync(v->ren, 1);
-    /* 320x200 shown at 4:3 like a VGA monitor: logical 320x240 with the frame stretched into it */
-    SDL_SetRenderLogicalPresentation(v->ren, SR_SCREEN_W, SR_SCREEN_H * 6 / 5, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    v->tex = SDL_CreateTexture(v->ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, SR_SCREEN_W,
-                               SR_SCREEN_H);
-    if (!v->tex) {
-        sr_warn("SDL_CreateTexture: %s", SDL_GetError());
-        return false;
-    }
-    SDL_SetTextureScaleMode(v->tex, SDL_SCALEMODE_NEAREST);
-    v->rgb = calloc((size_t)SR_SCREEN_W * SR_SCREEN_H, sizeof(u32));
-    if (!v->rgb) sr_die("out of memory");
-    return true;
+    v->rgb = calloc(960 * 600, sizeof(u32));
+    return v->rgb != NULL;
 }
 
 static void video_present(video *v) {
-    sr_fb_to_xrgb(&v->fb, v->rgb);
-    SDL_UpdateTexture(v->tex, NULL, v->rgb, SR_SCREEN_W * (int)sizeof(u32));
+    if (v->factor == 3)
+        sr_scale3x(&v->fb, v->rgb);
+    else
+        sr_fb_to_xrgb(&v->fb, v->rgb);
+    SDL_UpdateTexture(v->tex, NULL, v->rgb, 320 * v->factor * (int)sizeof(u32));
     SDL_SetRenderDrawColor(v->ren, 0, 0, 0, 255);
     SDL_RenderClear(v->ren);
     SDL_RenderTexture(v->ren, v->tex, NULL, NULL);
     SDL_RenderPresent(v->ren);
 }
 
-static void video_screenshot(video *v, const char *explicit_path) {
-    static int n = 0;
-    char path[SR_PATH_MAX];
-    if (explicit_path) snprintf(path, sizeof path, "%s", explicit_path);
-    else snprintf(path, sizeof path, "screenshot%03d.bmp", n++);
-    sr_fb_to_xrgb(&v->fb, v->rgb);
-    SDL_Surface *s = SDL_CreateSurfaceFrom(SR_SCREEN_W, SR_SCREEN_H, SDL_PIXELFORMAT_XRGB8888, v->rgb,
-                                           SR_SCREEN_W * (int)sizeof(u32));
-    if (s && SDL_SaveBMP(s, path)) printf("saved %s\n", path);
-    else sr_warn("screenshot: %s", SDL_GetError());
-    if (s) SDL_DestroySurface(s);
-}
-
-static void video_quit(video *v) {
-    free(v->rgb);
-    if (v->tex) SDL_DestroyTexture(v->tex);
-    if (v->ren) SDL_DestroyRenderer(v->ren);
-    if (v->win) SDL_DestroyWindow(v->win);
-    SDL_Quit();
-}
-
-static const char *run_result(const sr_ship *s) {
-    if (s->finished) return "road completed";
-    switch (s->state) {
-    case SR_STATE_CRASHED: return "crashed";
-    case SR_STATE_BURNED: return "burned";
-    case SR_STATE_FELL: return "fell off";
-    case SR_STATE_NO_FUEL: return "out of fuel";
-    case SR_STATE_NO_OXYGEN: return "out of oxygen";
-    default: return "";
+static bool screenshot(video *v, const char *path) {
+    static int n;
+    char name[64];
+    if (!path) {
+        SDL_PathInfo info;
+        do
+            snprintf(name, sizeof name, "screenshot%03d.bmp", n++);
+        while (SDL_GetPathInfo(name, &info));
+        path = name;
     }
-}
-
-static void update_title(video *v, const sr_assets *a, const sr_game *g) {
-    char t[200];
-    const sr_level *lv = &a->level[g->level];
-    if (g->mode == SR_MODE_FLY)
-        snprintf(t, sizeof t, "SkyRoads — %d %s  (%d rows, gravity %d, fuel %d, O2 %d)  row %.3f", g->level,
-                 sr_level_name(g->level), lv->rows, sr_gravity_display(lv), lv->fuel, lv->oxygen,
-                 g->view_z / 65536.0);
+    int w = 320 * v->factor, h = 200 * v->factor;
+    SDL_Surface *surface =
+        SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, v->rgb, w * (int)sizeof(u32));
+    bool ok = surface && SDL_SaveBMP(surface, path);
+    if (ok)
+        printf("saved %s\n", path);
     else
-        snprintf(t, sizeof t, "SkyRoads — %d %s  %s  row %.2f/%d  x %04x y %04x  speed %d  fuel %u  O2 %u  %s",
-                 g->level, sr_level_name(g->level), g->mode == SR_MODE_DEMO ? "demo" : "play",
-                 g->ship.z / 65536.0, lv->rows, g->ship.x, g->ship.y, g->ship.speed, g->ship.fuel, g->ship.oxygen,
-                 g->over ? run_result(&g->ship) : (g->ship.assist_shown ? "[jump-o-master]" : ""));
-    SDL_SetWindowTitle(v->win, t);
+        sr_warn("screenshot: %s", SDL_GetError());
+    if (surface) SDL_DestroySurface(surface);
+    return ok;
 }
-
 /* --image: pick a record from a named file and show it with its own palette. */
 static int show_image(video *v, const sr_assets *a, const char *name, int rec) {
     char path[SR_PATH_MAX];
@@ -194,153 +188,565 @@ static int show_image(video *v, const sr_assets *a, const char *name, int rec) {
     if (SDL_strcasecmp(name, "LOGO.PCX") == 0) {
         if (!sr_pcx_load(path, &img[0])) return 0;
         n = 1;
-    } else n = sr_lzs_load_images(path, img, SR_MAX_RECORDS);
+    } else
+        n = sr_lzs_load_images(path, img, SR_MAX_RECORDS);
     if (rec < 0 || rec >= n || !img[rec].pix) {
         sr_warn("%s: no record %d with pixels (%d records)", name, rec, n);
+        for (int i = 0; i < n; i++)
+            sr_image_free(&img[i]);
         return 0;
     }
     pick = &img[rec];
     memset(v->fb.pal, 0, sizeof v->fb.pal);
     sr_fb_set_image_pal(&v->fb, 0, pick);
     sr_fb_clear(&v->fb, 0);
-    sr_fb_blit(&v->fb, pick, (SR_SCREEN_W - pick->w) / 2, pick->h >= SR_SCREEN_H ? 0 : (SR_SCREEN_H - pick->h) / 2, 0,
-               -1);
+    sr_fb_blit(&v->fb, pick, (SR_SCREEN_W - pick->w) / 2,
+               pick->h >= SR_SCREEN_H ? 0 : (SR_SCREEN_H - pick->h) / 2, 0, -1);
     printf("%s record %d: %dx%d, %d colours\n", name, rec, pick->w, pick->h, pick->ncolors);
-    for (int i = 0; i < n; i++) sr_image_free(&img[i]);
+    for (int i = 0; i < n; i++)
+        sr_image_free(&img[i]);
     return 1;
 }
 
-int main(int argc, char **argv) {
-    options opt;
-    if (!parse_args(argc, argv, &opt)) return 2;
-
+typedef struct {
+    video v;
     sr_assets assets;
-    if (!sr_assets_open(&assets, opt.dir)) return 1;
+    sr_session session;
+    SDL_Gamepad *pad;
+    SDL_AudioStream *stream;
+    sr_audio *mixer;
+    int track;
+    char *prefs;
+    const char *error;
+    bool browsing, capture, block_jump;
+    int axis[2];
+} app;
 
-    if (opt.list) {
-        printf("%2s  %-14s %4s %7s %4s %4s\n", "#", "level", "rows", "gravity", "fuel", "O2");
-        for (int i = 0; i < assets.nlevels; i++) {
-            const sr_level *l = &assets.level[i];
-            printf("%2d  %-14s %4d %7d %4d %4d\n", i, sr_level_name(i), l->rows, sr_gravity_display(l), l->fuel,
-                   l->oxygen);
+/* All persistent files go in the remaster's preferences directory. */
+static bool write_pref(const app *run, const char *name, const void *data, size_t size) {
+    if (!run->prefs) return false;
+    char path[SR_PATH_MAX], tmp[SR_PATH_MAX];
+    if (SDL_snprintf(path, sizeof path, "%s/%s", run->prefs, name) >= (int)sizeof path ||
+        SDL_snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp)
+        return false;
+    return SDL_SaveFile(tmp, data, size) && SDL_RenamePath(tmp, path);
+}
+
+static void *read_pref(const app *run, const char *name, size_t *size) {
+    *size = 0;
+    if (!run->prefs) return NULL;
+    char path[SR_PATH_MAX];
+    if (SDL_snprintf(path, sizeof path, "%s/%s", run->prefs, name) >= (int)sizeof path) return NULL;
+    return SDL_LoadFile(path, size);
+}
+
+static void restore(app *run) {
+    sr_session *s = &run->session;
+    sr_session_init(s);
+    size_t size;
+    void *save = read_pref(run, "profile.sav", &size);
+    if (save) {
+        if (!sr_session_unpack(s, &run->assets, save, size)) sr_session_message(s, "SAVE INCOMPATIBLE");
+        SDL_free(save);
+    } else {
+        char path[SR_PATH_MAX];
+        if (sr_data_path(path, sizeof path, run->assets.dir, "SKYROADS.CFG")) {
+            u8 *cfg = sr_read_file(path, &size);
+            sr_session_import_cfg(s, cfg, size);
+            free(cfg);
         }
-        sr_assets_close(&assets);
-        return 0;
     }
+    if (run->stream) {
+#ifdef SR_MUSIC
+        if (run->assets.muzax_len) s->audio_available |= 1;
+#endif
+        if (run->assets.sfx_len) s->audio_available |= 2;
+    }
+}
 
-    video vid;
-    if (!video_init(&vid, opt.scale)) return 1;
+static void persist(app *run) {
+    sr_session *s = &run->session;
+    if (!s->dirty) return;
+    sr_savefile file;
+    sr_session_pack(s, &run->assets, &file);
+    if (!write_pref(run, "profile.sav", &file, sizeof file)) {
+        sr_warn("Could not write save: %s", SDL_GetError());
+        sr_session_message(s, "SAVE FAILED");
+    }
+    s->dirty = 0;
+}
 
-    if (opt.image) {
-        if (!show_image(&vid, &assets, opt.image, opt.image_rec)) return 1;
-        bool running = true;
-        int frames = 0;
-        while (running) {
-            SDL_Event e;
-            while (SDL_PollEvent(&e)) {
-                if (e.type == SDL_EVENT_QUIT) running = false;
-                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) running = false;
-                if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F12) video_screenshot(&vid, NULL);
-            }
-            video_present(&vid);
-            if (opt.frames >= 0 && ++frames >= opt.frames) {
-                if (opt.shot) video_screenshot(&vid, opt.shot);
-                running = false;
-            }
+static bool open_data(app *run, const char *path, bool remember, bool inspect) {
+    if (!path || !*path || strlen(path) >= SR_PATH_MAX - 32) return false;
+    char dir[SR_PATH_MAX], roads[SR_PATH_MAX];
+    SDL_strlcpy(dir, path, sizeof dir);
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(dir, &info) && info.type == SDL_PATHTYPE_FILE) {
+        char *sep = strrchr(dir, '/');
+        char *back = strrchr(dir, '\\');
+        if (back && (!sep || back > sep)) sep = back;
+        if (sep)
+            sep[1] = 0;
+        else
+            SDL_strlcpy(dir, ".", sizeof dir);
+    }
+    if (!sr_data_path(roads, sizeof roads, dir, "ROADS.LZS")) return false;
+    sr_assets *a = calloc(1, sizeof *a);
+    if (!a) sr_die("out of memory");
+    bool ok = sr_assets_open(a, dir);
+    if (ok && !inspect) {
+        ok = a->nlevels == 31 && a->trekdat.loaded && sr_imageset_first(&a->cars) &&
+             sr_imageset_first(&a->dashboard);
+        for (int i = 0; i < 10; i++)
+            if (!sr_imageset_first(&a->world[i])) ok = false;
+        for (int i = 0; i < a->nlevels; i++)
+            if (!a->level[i].gravity_raw || a->level[i].rows < 4) ok = false;
+    }
+    if (ok) {
+        sr_audio_effect(run->mixer, NULL, 0);
+        run->track = -2;
+        sr_assets_close(&run->assets);
+        run->assets = *a;
+        restore(run);
+        if (remember) write_pref(run, "data-path.txt", dir, strlen(dir));
+        run->error = NULL;
+    } else
+        sr_assets_close(a);
+    free(a);
+    return ok;
+}
+
+static bool discover(app *run, const options *o) {
+    bool inspect = o->list || o->image;
+    if (o->dir) return open_data(run, o->dir, false, inspect);
+    size_t len;
+    char *last = read_pref(run, "data-path.txt", &len);
+    bool ok = open_data(run, last, false, inspect);
+    SDL_free(last);
+    if (ok || open_data(run, "skyroads-dos", false, inspect) || open_data(run, ".", false, inspect))
+        return true;
+    const char *base = SDL_GetBasePath();
+    if (!base) return false;
+    char local[SR_PATH_MAX];
+    SDL_snprintf(local, sizeof local, "%sskyroads-dos", base);
+    return open_data(run, local, false, inspect) || open_data(run, base, false, inspect);
+}
+
+/* SDL's dialog callback can be on a different thread. Defer all game and
+ * window changes to the event loop, and copy the short-lived path. */
+static void SDLCALL chosen(void *unused, const char *const *files, int filter) {
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_EVENT_USER;
+    e.user.data1 = files && files[0] ? SDL_strdup(files[0]) : NULL;
+    e.user.code = files == NULL;
+    if (!SDL_PushEvent(&e)) SDL_free(e.user.data1);
+}
+
+static void browse(app *run) {
+    if (run->browsing) return;
+    run->browsing = true;
+    SDL_ShowOpenFolderDialog(chosen, NULL, run->v.win, NULL, false);
+}
+
+static void audio_init(app *run) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+    SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, SR_AUDIO_RATE};
+    run->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (run->stream) SDL_ResumeAudioStreamDevice(run->stream);
+}
+
+/* Queue short blocks on the main thread. No callback reads mutable assets or game state. */
+static void pump_audio(app *run) {
+    if (!run->stream || !run->assets.nlevels) return;
+    sr_session *s = &run->session;
+    bool driving = s->screen == SR_DRIVE || s->screen == SR_PAUSE || s->screen == SR_RESULT ||
+                   ((s->screen == SR_LOAD || s->screen == SR_SAVE || s->screen == SR_SETTINGS ||
+                     s->screen == SR_CONTROLS || s->screen == SR_CONFIRM) &&
+                    s->parent != SR_TITLE);
+    int target = driving ? 1 + (s->game.level + 2) % 9 : 2;
+    if (!s->profile.music || !(s->audio_available & 1)) target = -1;
+    if (target != run->track) {
+        run->track = target;
+        if (!sr_audio_track(run->mixer, &run->assets, target)) sr_warn("Could not play track %d", target);
+        SDL_ClearAudioStream(run->stream);
+    }
+    if (!s->profile.effects || s->rewinding || !driving) sr_audio_effect(run->mixer, NULL, 0);
+    i16 pcm[480 * 2];
+    int queued = SDL_GetAudioStreamQueued(run->stream);
+    for (int i = 0; i < 4 && queued >= 0 && queued < (int)sizeof pcm * 4; i++) {
+        sr_audio_mix(run->mixer, pcm, 480);
+        if (!SDL_PutAudioStreamData(run->stream, pcm, sizeof pcm)) break;
+        queued += sizeof pcm;
+    }
+}
+
+static void update_title(app *run) {
+    sr_session *s = &run->session;
+    sr_game *g = &s->game;
+    char title[160];
+    if (s->screen == SR_ROADS)
+        SDL_snprintf(title, sizeof title, "SkyRoads Remastered  -  %s  -  Arrows to select, Enter to fly",
+                     sr_level_name(s->road));
+    else if (s->screen != SR_DRIVE)
+        SDL_strlcpy(title, "SkyRoads Remastered", sizeof title);
+    else if (g->mode == SR_MODE_FLY)
+        SDL_snprintf(title, sizeof title, "SkyRoads Remastered  -  %s  -  Viewer  %.3f / %d  -  F2 to play",
+                     sr_level_name(g->level), g->view_z / 65536.0, run->assets.level[g->level].rows);
+    else
+        SDL_snprintf(title, sizeof title, "SkyRoads Remastered  -  %s  -  %u:%02u", sr_level_name(g->level),
+                     g->tick / SR_TICK_HZ / 60, g->tick / SR_TICK_HZ % 60);
+    SDL_SetWindowTitle(run->v.win, title);
+}
+
+static void action(app *run, enum sr_action key) {
+    sr_session *s = &run->session;
+    if (!run->assets.nlevels) {
+        if (key == SR_OK) browse(run);
+        if (key == SR_BACK) s->quit = 1;
+        return;
+    }
+    if (run->browsing || s->binding) return;
+    if (key == SR_OK && s->screen != SR_DRIVE) run->block_jump = true;
+    sr_session_action(s, &run->assets, key);
+    if (key == SR_FILTER && s->screen == SR_DRIVE) {
+        static const char *names[] = {"SHARP", "SMOOTH", "SCALE3X"};
+        sr_session_message(s, names[s->profile.filter]);
+    }
+}
+
+static const int default_inputs[2][SR_BINDINGS] = {
+    {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_SPACE,
+     SDL_SCANCODE_BACKSPACE},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_UP,
+     SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}};
+
+static int input_id(const sr_session *s, int pad, int i) {
+    int id = (pad ? s->profile.buttons : s->profile.keys)[i] - 1;
+    return id >= 0 && id < (pad ? SDL_GAMEPAD_BUTTON_COUNT : SDL_SCANCODE_COUNT) ? id
+                                                                                 : default_inputs[pad][i];
+}
+
+static void binding_names(sr_session *s) {
+    static const char *names[] = {"A",     "B",        "X",          "Y",          "BACK",
+                                  "GUIDE", "START",    "LS",         "RS",         "LB",
+                                  "RB",    "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT"};
+    for (int i = 0; i < SR_BINDINGS; i++) {
+        int b = input_id(s, 1, i);
+        SDL_strlcpy(s->names[i][0], SDL_GetScancodeName((SDL_Scancode)input_id(s, 0, i)),
+                    sizeof s->names[i][0]);
+        if (b < (int)SDL_arraysize(names))
+            SDL_strlcpy(s->names[i][1], names[b], sizeof s->names[i][1]);
+        else
+            SDL_snprintf(s->names[i][1], sizeof s->names[i][1], "BUTTON %d", b);
+    }
+}
+
+/* Swap a conflicting assignment. Menu navigation and Esc/Start are fixed,
+ * so a control change cannot lock the player out of Settings. */
+static void bind_input(sr_session *s, int pad, int id) {
+    if ((!pad && id == SDL_SCANCODE_ESCAPE) || (pad && id == SDL_GAMEPAD_BUTTON_START)) {
+        s->binding = 0;
+        return;
+    }
+    if (pad != s->device || id < 0 || s->cursor >= SR_BINDINGS) return;
+    if (!pad && (id == SDL_SCANCODE_UNKNOWN || (id >= SDL_SCANCODE_F1 && id <= SDL_SCANCODE_F12) ||
+                 id == SDL_SCANCODE_HOME || id == SDL_SCANCODE_PAGEUP || id == SDL_SCANCODE_PAGEDOWN ||
+                 !*SDL_GetScancodeName((SDL_Scancode)id))) {
+        sr_session_message(s, "CHOOSE A DIFFERENT KEY");
+        return;
+    }
+    u16 *map = pad ? s->profile.buttons : s->profile.keys;
+    int old = input_id(s, pad, s->cursor);
+    for (int i = 0; i < SR_BINDINGS; i++)
+        if (input_id(s, pad, i) == id) map[i] = (u16)(old + 1);
+    map[s->cursor] = (u16)(id + 1);
+    s->dirty = 1;
+    s->binding = s->toast_ticks = 0;
+}
+
+static void keyboard(app *run, const SDL_KeyboardEvent *key) {
+    sr_session *s = &run->session;
+    if (s->binding) {
+        if (!key->repeat) bind_input(s, 0, key->scancode);
+        return;
+    }
+    if (s->screen == SR_DRIVE && s->game.mode == SR_MODE_PLAY)
+        for (int i = 0; i < SR_BINDINGS; i++)
+            if (input_id(s, 0, i) == (int)key->scancode) return;
+    if (key->repeat && key->key != SDLK_UP && key->key != SDLK_DOWN) return;
+    switch (key->key) {
+    case SDLK_ESCAPE: action(run, SR_BACK); break;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+    case SDLK_SPACE: action(run, SR_OK); break;
+    case SDLK_UP:
+    case SDLK_W: action(run, SR_UP); break;
+    case SDLK_DOWN:
+    case SDLK_S: action(run, SR_DOWN); break;
+    case SDLK_LEFT:
+    case SDLK_A: action(run, SR_LEFT); break;
+    case SDLK_RIGHT:
+    case SDLK_D: action(run, SR_RIGHT); break;
+    case SDLK_HOME: action(run, SR_RESTART); break;
+    case SDLK_PAGEDOWN:
+    case SDLK_N: action(run, SR_NEXT); break;
+    case SDLK_PAGEUP:
+    case SDLK_P: action(run, SR_PREV); break;
+    case SDLK_F1: action(run, SR_OPTIONS); break;
+    case SDLK_F2: action(run, SR_VIEWER); break;
+    case SDLK_F3: action(run, SR_DEMO); break;
+    case SDLK_F4: action(run, SR_FILTER); break;
+    case SDLK_F5: action(run, SR_QUICKSAVE); break;
+    case SDLK_F9: action(run, SR_QUICKLOAD); break;
+    case SDLK_F11: action(run, SR_FULLSCREEN); break;
+    case SDLK_F12: run->capture = true; break;
+    case SDLK_1: s->backdrop ^= 1; break;
+    case SDLK_2: s->road_visible ^= 1; break;
+    case SDLK_3: s->dashboard ^= 1; break;
+    case SDLK_I: action(run, SR_INTEGER); break;
+    case SDLK_O:
+        if ((key->mod & SDL_KMOD_CTRL) && s->screen == SR_TITLE) browse(run);
+        break;
+    default: break;
+    }
+}
+
+static void controller(app *run, int button) {
+    sr_session *s = &run->session;
+    if (s->binding) {
+        bind_input(s, 1, button);
+        return;
+    }
+    if (s->screen == SR_DRIVE && s->game.mode == SR_MODE_PLAY)
+        for (int i = 0; i < SR_BINDINGS; i++)
+            if (input_id(s, 1, i) == button) return;
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: action(run, SR_UP); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: action(run, SR_DOWN); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: action(run, SR_LEFT); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: action(run, SR_RIGHT); break;
+    case SDL_GAMEPAD_BUTTON_SOUTH: action(run, SR_OK); break;
+    case SDL_GAMEPAD_BUTTON_START: action(run, run->session.screen == SR_TITLE ? SR_OK : SR_BACK); break;
+    case SDL_GAMEPAD_BUTTON_EAST: action(run, SR_BACK); break;
+    case SDL_GAMEPAD_BUTTON_WEST: action(run, SR_RESTART); break;
+    default: break;
+    }
+}
+
+static void events(app *run, bool image) {
+    SDL_Event e;
+    sr_session *s = &run->session;
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT) s->quit = 1;
+        if (image) {
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) s->quit = 1;
+            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F12) run->capture = true;
+            continue;
         }
-        video_quit(&vid);
-        sr_assets_close(&assets);
-        return 0;
+        switch (e.type) {
+        case SDL_EVENT_USER:
+        case SDL_EVENT_DROP_FILE: {
+            bool dialog = e.type == SDL_EVENT_USER;
+            const char *path = dialog ? e.user.data1 : e.drop.data;
+            if (dialog) run->browsing = false;
+            if (s->screen == SR_TITLE && path && !open_data(run, path, true, false))
+                run->error = "SELECT A COMPLETE SKYROADS FOLDER";
+            if (dialog && e.user.code) run->error = "BROWSER UNAVAILABLE - DROP A FOLDER";
+            if (run->error && run->assets.nlevels) sr_session_message(s, run->error);
+            if (dialog) SDL_free(e.user.data1);
+            break;
+        }
+        case SDL_EVENT_WINDOW_FOCUS_LOST: action(run, SR_FOCUS_LOST); break;
+        case SDL_EVENT_KEY_DOWN: keyboard(run, &e.key); break;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (!run->pad) run->pad = SDL_OpenGamepad(e.gdevice.which);
+            break;
+        case SDL_EVENT_GAMEPAD_REMOVED:
+            if (run->pad && e.gdevice.which == SDL_GetGamepadID(run->pad)) {
+                SDL_CloseGamepad(run->pad);
+                run->pad = NULL;
+                run->axis[0] = run->axis[1] = 0;
+                action(run, SR_FOCUS_LOST);
+            }
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (run->pad && e.gbutton.which == SDL_GetGamepadID(run->pad)) controller(run, e.gbutton.button);
+            break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+            int k = e.gaxis.axis;
+            if (k > 1 || !run->pad || e.gaxis.which != SDL_GetGamepadID(run->pad)) break;
+            int value = e.gaxis.value;
+            int sign = (value > 16000) - (value < -16000);
+            if (sign && sign != run->axis[k])
+                action(run, k ? (sign < 0 ? SR_UP : SR_DOWN) : (sign < 0 ? SR_LEFT : SR_RIGHT));
+            if (sign || abs(value) < 8000) run->axis[k] = sign;
+            break;
+        }
+        case SDL_EVENT_MOUSE_MOTION:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+            bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if (s->binding && click) {
+                s->binding = 0;
+                break;
+            }
+            if (click && e.button.button == SDL_BUTTON_RIGHT) {
+                action(run, SR_BACK);
+                break;
+            }
+            float x, y;
+            if (SDL_RenderCoordinatesFromWindow(run->v.ren, click ? e.button.x : e.motion.x,
+                                                click ? e.button.y : e.motion.y, &x, &y) &&
+                (!run->assets.nlevels || sr_ui_point(s, (int)x, (int)(y * 5 / 6))) && click)
+                action(run, SR_OK);
+            break;
+        }
+        default: break;
+        }
     }
+}
 
-    int level = opt.level;
-    if (level < 0 || level >= assets.nlevels) level = 0;
-    sr_game game;
-    sr_game_start(&game, &assets.level[level], level, opt.mode);
-    if (opt.have_at) game.view_z = (i32)(opt.at * 65536);
-    sr_scene_palette(&vid.fb, &assets, level);
-    update_title(&vid, &assets, &game);
+static bool button(app *run, SDL_GamepadButton b) {
+    return run->pad && SDL_GetGamepadButton(run->pad, b);
+}
 
+static void tick(app *run) {
+    sr_session *s = &run->session;
     const bool *keys = SDL_GetKeyboardState(NULL);
+    int x = run->pad ? SDL_GetGamepadAxis(run->pad, SDL_GAMEPAD_AXIS_LEFTX) : 0;
+    int y = run->pad ? SDL_GetGamepadAxis(run->pad, SDL_GAMEPAD_AXIS_LEFTY) : 0;
+    unsigned in = 0;
+    bool held[SR_BINDINGS], defaults = true;
+    for (int i = 0; i < SR_BINDINGS; i++) {
+        held[i] = keys[input_id(s, 0, i)] || button(run, (SDL_GamepadButton)input_id(s, 1, i));
+        if (s->profile.keys[i]) defaults = false;
+    }
+    if (held[0] || (defaults && keys[SDL_SCANCODE_A]) || x < -10000) in |= SR_IN_LEFT;
+    if (held[1] || (defaults && keys[SDL_SCANCODE_D]) || x > 10000) in |= SR_IN_RIGHT;
+    if (held[2] || (defaults && keys[SDL_SCANCODE_W]) || y < -10000) in |= SR_IN_UP;
+    if (held[3] || (defaults && keys[SDL_SCANCODE_S]) || y > 10000) in |= SR_IN_DOWN;
+    if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) in |= SR_IN_FAST;
+    if (!held[4])
+        run->block_jump = false;
+    else if (!run->block_jump)
+        in |= SR_IN_JUMP;
+    unsigned mask = sr_session_tick(s, &run->assets, in, held[5]);
+    if (mask && run->stream) sr_audio_effect(run->mixer, &run->assets, mask);
+}
+
+static int play(app *run, const options *o) {
+    sr_session *s = &run->session;
+    sr_assets *a = &run->assets;
+    if (o->filter >= 0) s->profile.filter = (u8)o->filter;
+    if (o->image && !show_image(&run->v, a, o->image, o->rec)) return 1;
+    if (o->roads)
+        s->screen = SR_ROADS;
+    else if (o->mode >= 0) {
+        sr_session_start(s, a, o->level, o->mode);
+        if (o->mode == SR_MODE_FLY) s->game.view_z = (i32)(o->row * 65536);
+    }
     Uint64 last = SDL_GetTicksNS(), acc = 0;
-    bool running = true;
-    int frames = 0, shown = 0;
-    sr_scene scene;
-    int show_backdrop = 1, show_road = 1, show_dash = 1;
-
-    while (running) {
-        SDL_Event e;
-        int delta = 0;
-        while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_EVENT_QUIT) running = false;
-            if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) continue;
-            switch (e.key.key) {
-            case SDLK_ESCAPE: running = false; break;
-            case SDLK_PAGEDOWN: case SDLK_N: delta = 1; break;
-            case SDLK_PAGEUP: case SDLK_P: delta = -1; break;
-            case SDLK_HOME: sr_game_start(&game, &assets.level[level], level, game.mode); break;
-            case SDLK_F2:
-                sr_game_start(&game, &assets.level[level], level, game.mode == SR_MODE_FLY ? SR_MODE_PLAY : SR_MODE_FLY);
-                break;
-            case SDLK_F3:
-                level = 0;
-                sr_scene_palette(&vid.fb, &assets, level);
-                sr_game_start(&game, &assets.level[level], level, SR_MODE_DEMO);
-                break;
-            case SDLK_1: show_backdrop = !show_backdrop; break;
-            case SDLK_2: show_road = !show_road; break;
-            case SDLK_3: show_dash = !show_dash; break;
-            case SDLK_I:
-                vid.integer = !vid.integer;
-                SDL_SetRenderLogicalPresentation(vid.ren, SR_SCREEN_W, SR_SCREEN_H * 6 / 5,
-                                                 vid.integer ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
-                                                             : SDL_LOGICAL_PRESENTATION_LETTERBOX);
-                break;
-            case SDLK_F11:
-                vid.fullscreen = !vid.fullscreen;
-                SDL_SetWindowFullscreen(vid.win, vid.fullscreen);
-                break;
-            case SDLK_F12: video_screenshot(&vid, NULL); break;
-            default: break;
-            }
-        }
-        if (delta) {
-            level = (level + delta + assets.nlevels) % assets.nlevels;
-            sr_game_start(&game, &assets.level[level], level, game.mode == SR_MODE_DEMO ? SR_MODE_PLAY : game.mode);
-            sr_scene_palette(&vid.fb, &assets, level);
-        }
-
+    int frames = 0;
+    enum sr_screen previous = SR_TITLE;
+    while (!s->quit) {
+        events(run, o->image != NULL);
         Uint64 now = SDL_GetTicksNS();
-        acc += now - last;
+        if (o->frames >= 0)
+            acc = frames ? SR_TICK_NS : 0;
+        else
+            acc += now - last;
         last = now;
         if (acc > SR_TICK_NS * 10) acc = SR_TICK_NS * 10;
         while (acc >= SR_TICK_NS) {
             acc -= SR_TICK_NS;
-            unsigned in = 0;
-            if (keys[SDL_SCANCODE_LEFT] || keys[SDL_SCANCODE_A]) in |= SR_IN_LEFT;
-            if (keys[SDL_SCANCODE_RIGHT] || keys[SDL_SCANCODE_D]) in |= SR_IN_RIGHT;
-            if (keys[SDL_SCANCODE_UP] || keys[SDL_SCANCODE_W]) in |= SR_IN_UP;
-            if (keys[SDL_SCANCODE_DOWN] || keys[SDL_SCANCODE_S]) in |= SR_IN_DOWN;
-            if (keys[SDL_SCANCODE_SPACE]) in |= SR_IN_JUMP;
-            if (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) in |= SR_IN_FAST;
-            sr_game_tick(&game, &assets.level[level], &assets, in);
+            if (a->nlevels && !o->image) tick(run);
         }
-
-        sr_game_scene(&game, &assets, &scene);
-        scene.show_backdrop = show_backdrop;
-        scene.show_road = show_road;
-        scene.show_dash = show_dash;
-        sr_render_scene(&vid.fb, &assets, &scene);
-        video_present(&vid);
-        if (++shown % 10 == 0) update_title(&vid, &assets, &game);
-
-        if (opt.frames >= 0 && ++frames >= opt.frames) {
-            if (opt.shot) video_screenshot(&vid, opt.shot);
-            running = false;
+        if (!video_apply(&run->v, &s->profile)) {
+            sr_warn("Video: %s", SDL_GetError());
+            return 1;
         }
+        if (!o->image) {
+            if (!a->nlevels)
+                sr_ui_setup(&run->v.fb, run->error);
+            else {
+                persist(run);
+                pump_audio(run);
+                if (previous != s->screen || frames % 12 == 0) update_title(run);
+                if (previous != s->screen) {
+                    if (s->screen == SR_DRIVE)
+                        SDL_HideCursor();
+                    else
+                        SDL_ShowCursor();
+                }
+                previous = s->screen;
+                if (s->screen == SR_CONTROLS) binding_names(s);
+                sr_ui_draw(&run->v.fb, a, s);
+            }
+        }
+        video_present(&run->v);
+        if (run->capture) {
+            screenshot(&run->v, NULL);
+            run->capture = false;
+        }
+        if (++frames >= o->frames && o->frames >= 0) return o->shot && !screenshot(&run->v, o->shot) ? 1 : 0;
+        if (o->frames < 0 && SDL_GetTicksNS() - now < 4000000) SDL_Delay(4);
     }
-
-    video_quit(&vid);
-    sr_assets_close(&assets);
     return 0;
+}
+
+int main(int argc, char **argv) {
+    options o;
+    int parsed = parse_args(argc, argv, &o);
+    if (parsed < 0) {
+        usage();
+        return 2;
+    }
+    if (!parsed) return 0;
+    static app run;
+    int status = 0;
+    sr_session_init(&run.session);
+    run.mixer = sr_audio_new();
+    if (o.saves) {
+        if (SDL_CreateDirectory(o.saves)) run.prefs = SDL_strdup(o.saves);
+    } else
+        run.prefs = SDL_GetPrefPath("derlocke-ng", "SkyRoads Remastered");
+    if (!o.list) {
+        if (!video_init(&run.v, o.scale)) {
+            sr_warn("Video: %s", SDL_GetError());
+            status = 1;
+            goto cleanup;
+        }
+        if (o.frames >= 0) SDL_SetRenderVSync(run.v.ren, 0);
+        SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+        if (!o.muted && !o.image) audio_init(&run);
+    }
+    if (!discover(&run, &o)) {
+        if (o.list || o.image || o.mode >= 0 || o.roads || (o.dir && o.frames >= 0)) {
+            sr_warn("Could not load game data. Supply a complete DOS folder with ROADS.LZS and TREKDAT.LZS.");
+            status = 1;
+            goto cleanup;
+        }
+        if (o.dir) run.error = "SELECT A COMPLETE SKYROADS FOLDER";
+    }
+    if (o.list) {
+        printf("%2s  %-18s %4s %7s %4s %4s\n", "#", "level", "rows", "gravity", "fuel", "O2");
+        for (int i = 0; i < run.assets.nlevels; i++) {
+            const sr_level *l = &run.assets.level[i];
+            printf("%2d  %-18s %4d %7d %4d %4d\n", i, sr_level_name(i), l->rows, sr_gravity_display(l),
+                   l->fuel, l->oxygen);
+        }
+    } else
+        status = play(&run, &o);
+cleanup:
+    if (run.pad) SDL_CloseGamepad(run.pad);
+    if (run.stream) SDL_DestroyAudioStream(run.stream);
+    sr_audio_free(run.mixer);
+    sr_assets_close(&run.assets);
+    SDL_free(run.prefs);
+    free(run.v.rgb);
+    if (run.v.tex) SDL_DestroyTexture(run.v.tex);
+    if (run.v.ren) SDL_DestroyRenderer(run.v.ren);
+    if (run.v.win) SDL_DestroyWindow(run.v.win);
+    SDL_Quit();
+    return status;
 }

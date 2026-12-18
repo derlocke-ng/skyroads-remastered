@@ -84,6 +84,7 @@ int sr_trekdat_load(sr_trekdat *t, const u8 *file, size_t len) {
 }
 
 void sr_trekdat_free(sr_trekdat *t) {
-    for (int i = 0; i < SR_TREK_PHASES; i++) free(t->phase[i].spans);
+    for (int i = 0; i < SR_TREK_PHASES; i++)
+        free(t->phase[i].spans);
     memset(t, 0, sizeof *t);
 }

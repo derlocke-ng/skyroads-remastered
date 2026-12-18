@@ -89,7 +89,7 @@ void sr_game_scene(const sr_game *g, const sr_assets *a, sr_scene *s) {
 
     /* func_0C98: sprite frame and position */
     static const int xadj[7] = {-1, -1, -1, 0, 1, 2, 4}; /* DS:003E */
-    static const int flicker[4] = {0, 1, 2, 1};         /* DS:011A */
+    static const int flicker[4] = {0, 1, 2, 1};          /* DS:011A */
     int col = ship_column(sh->x);
     if (sh->dead) {
         int f = sh->dead / 3;

@@ -1,0 +1,54 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux-x64
+          - os: windows-2022
+            platform: Windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install Linux display and sound headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+            libxi-dev libxss-dev libxkbcommon-dev libxtst-dev libwayland-dev \
+            wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libegl-dev \
+            libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            libpipewire-0.3-dev
+      - name: Configure
+        run: cmake -S native -B out -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build out --config Release --parallel 4
+      - name: Test without DOS data
+        run: ctest --test-dir out -C Release --output-on-failure
+      - name: Stage game and dependency notices
+        run: cmake --install out --config Release --prefix package
+      - name: Preserve the executable bit in the Linux download
+        if: runner.os == 'Linux'
+        run: tar -czf SkyRoads-Linux-x64.tar.gz -C package .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SkyRoads-${{ matrix.platform }}
+          path: ${{ runner.os == 'Linux' && 'SkyRoads-Linux-x64.tar.gz' || 'package/' }}
+          if-no-files-found: error
+          retention-days: 14

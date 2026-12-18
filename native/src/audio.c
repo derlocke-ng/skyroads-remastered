@@ -25,7 +25,9 @@ sr_audio *sr_audio_new(void) {
     return a;
 }
 
-void sr_audio_free(sr_audio *a) { free(a); }
+void sr_audio_free(sr_audio *a) {
+    free(a);
+}
 
 /* func_03C2 replaces the previous Sound Blaster sample. Each effect begins
  * with the DSP time constant sent by 5B76, not a byte of waveform data. */
@@ -57,7 +59,8 @@ static void reg(sr_audio *a, int addr, int value) {
 }
 
 static void key_off(sr_audio *a, int v) {
-    if (v < 6) reg(a, 0xb0 + v, 0);
+    if (v < 6)
+        reg(a, 0xb0 + v, 0);
     else {
         a->drums &= ~(0x10 >> (v - 6));
         reg(a, 0xbd, a->drums);
@@ -69,9 +72,11 @@ static void set_instrument(sr_audio *a, int v, int n) {
     const u8 *patch = a->song + 16 * n;
     key_off(a, v);
     a->instrument[v] = (u8)n;
-    for (int i = 0; i < 5; i++) reg(a, op[i] + modulator[v], patch[i]);
+    for (int i = 0; i < 5; i++)
+        reg(a, op[i] + modulator[v], patch[i]);
     if (carrier[v] != 255)
-        for (int i = 0; i < 5; i++) reg(a, op[i] + carrier[v], patch[i + 5]);
+        for (int i = 0; i < 5; i++)
+            reg(a, op[i] + carrier[v], patch[i + 5]);
     if (channel[v] != 255) reg(a, 0xc0 + channel[v], patch[10]);
 }
 
@@ -91,7 +96,8 @@ static void note(sr_audio *a, int v, int n) {
 }
 
 static void volume(sr_audio *a, int op, u8 level, int value) {
-    static const u8 attenuation[] = {63,20,16,14,12,10,9,8,7,6,6,5,5,4,4,4,4,4,3,3,3,3,2,2,2,1,1,1,1,0,0};
+    static const u8 attenuation[] = {63, 20, 16, 14, 12, 10, 9, 8, 7, 6, 6, 5, 5, 4, 4, 4,
+                                     4,  4,  3,  3,  3,  3,  2, 2, 2, 1, 1, 1, 1, 0, 0};
     int gain = (level & 63) + attenuation[value];
     reg(a, 0x40 + op, (level & 0xc0) | (gain > 63 ? 63 : gain));
 }
@@ -141,8 +147,9 @@ int sr_audio_track(sr_audio *a, const sr_assets *assets, int track) {
     size_t start = rd16le(entry), size = rd16le(entry + 4);
     size_t end = track == 9 ? assets->muzax_len : rd16le(entry + 6);
     int n = rd16le(entry + 2);
-    if (start < 60 || start >= end || end > assets->muzax_len || size > sizeof a->song ||
-        n < 1 || (size_t)n * 16 >= size) return 0;
+    if (start < 60 || start >= end || end > assets->muzax_len || size > sizeof a->song || n < 1 ||
+        (size_t)n * 16 >= size)
+        return 0;
     if (sr_lzss_decompress(assets->muzax + start, end - start, a->song, size) != size) return 0;
     a->end = (int)size;
     a->instruments = n;
@@ -191,6 +198,7 @@ void sr_audio_mix(sr_audio *a, i16 *stereo, int frames) {
                 a->left--;
             }
         }
-        for (int c = 2 * i; c < 2 * i + 2; c++) stereo[c] = (i16)(stereo[c] / 2 + effect);
+        for (int c = 2 * i; c < 2 * i + 2; c++)
+            stereo[c] = (i16)(stereo[c] / 2 + effect);
     }
 }
