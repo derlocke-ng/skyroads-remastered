@@ -30,6 +30,18 @@ For an offline configuration, point `FETCHCONTENT_SOURCE_DIR_SDL3`,
 are pinned in [CMakeLists.txt](CMakeLists.txt). To use a modified emulator,
 point the last variable at the replacement and rebuild.
 
+The `SkyRoads-Source.tar.gz` release archive includes the sources of SDL3,
+miniz and Nuked OPL3 in `deps/`. To rebuild or relink the desktop game
+without downloading libraries, run these commands from the extracted
+`SkyRoads` directory with the build tools and system headers installed.
+
+```sh
+cmake -S native -B out -DCMAKE_BUILD_TYPE=Release \
+  -DFETCHCONTENT_BASE_DIR="$PWD/deps" -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+cmake --build out --config Release --parallel
+ctest --test-dir out -C Release --output-on-failure
+```
+
 ## Android
 
 From a Linux x86-64 host with JDK 21, CMake, Ninja, Git, zip and unzip, set
@@ -95,7 +107,7 @@ Windows and Android. Both desktop jobs run CTest and launch their final package 
 SDL devices. Only the publish job on `main` can write releases. A new
 [`VERSION`](../VERSION) creates a matching `v` tag and publishes the tested
 Linux binary, AppImage and matching `.zsync` file, Windows ZIP, Android APK,
-dependency notices and `SHA256SUMS.txt`.
+`SkyRoads-Source.tar.gz`, `LICENSE`, dependency notices and `SHA256SUMS.txt`.
 Use `major.minor.patch` with minor and patch below 100. The optional suffix
 `-rc.1` through `-rc.98` selects a prerelease. The final build ranks above all
 its release candidates. Existing tags are left alone and every new version must

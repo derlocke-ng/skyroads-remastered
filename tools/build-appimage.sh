@@ -31,7 +31,8 @@ stage_tool "${APPIMAGE_RUNTIME:-}" type2-runtime/releases/download/20251108/runt
 app=$work/AppDir
 mkdir "$app"
 install -m755 "$dist/SkyRoads-Linux-x86_64" "$app/skyroads"
-install -m644 "$package"/{README.md,LICENSE-SDL3.txt,LICENSE-miniz.txt,LICENSE-Nuked-OPL3.txt} native/skyroads.svg "$app/"
+install -m644 "$package"/{README.md,LICENSE,LICENSE-SDL3.txt,LICENSE-miniz.txt,LICENSE-Nuked-OPL3.txt} \
+    tools/LICENSE-AppImage-runtime.txt native/skyroads.svg "$app/"
 ln -s skyroads "$app/AppRun"
 ln -s skyroads.svg "$app/.DirIcon"
 cat > "$app/skyroads.desktop" <<'DESKTOP'
@@ -52,7 +53,9 @@ DESKTOP
         --appimage-extract-and-run --runtime-file "$PWD/runtime-x86_64" -u "$update" AppDir "$image"
 
     "./$image" --appimage-updateinformation | grep -Fx "$update"
-    "./$image" --appimage-extract skyroads.desktop
+    "./$image" --appimage-extract
+    cmp AppDir/LICENSE squashfs-root/LICENSE
+    cmp AppDir/LICENSE-AppImage-runtime.txt squashfs-root/LICENSE-AppImage-runtime.txt
     grep -Fx "X-AppImage-Version=$version" squashfs-root/skyroads.desktop
     sha1=$(sha1sum "$image")
     grep -aFx "Filename: $image" "$image.zsync"

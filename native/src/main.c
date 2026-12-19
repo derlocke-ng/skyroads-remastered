@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Native front end. SDL owns the clock, input, display, file dialog and audio device. */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -31,6 +32,7 @@ static void usage(void) {
          "  --scale N        window scale (default 3)\n"
          "  --filter NAME    sharp, smooth, scale3x or sprites\n"
          "  --version        show the release version\n"
+         "  --license        show the code license and source download location\n"
          "  --touch          preview the Android interface\n"
          "  --no-audio       do not open the sound device\n"
          "  --saves DIR      use this directory for settings and saves\n"
@@ -47,6 +49,15 @@ static int parse_args(int argc, char **argv, options *o) {
             return 0;
         } else if (!strcmp(arg, "--version")) {
             puts("SkyRoads Remastered v" SR_VERSION);
+            return 0;
+        } else if (!strcmp(arg, "--license")) {
+            puts("SkyRoads Remastered v" SR_VERSION "\n"
+                 "Copyright (C) 2026 SkyRoads Remastered contributors\n"
+                 "You may redistribute and modify the project's original code under the GNU GPL\n"
+                 "version 3 or any later version (GPL-3.0-or-later). There is no warranty.\n"
+                 "This grant excludes the original DOS game. Third-party licenses still apply.\n"
+                 "Get LICENSE and SkyRoads-Source.tar.gz from\n"
+                 "https://github.com/derlocke-ng/skyroads-remastered/releases/tag/v" SR_VERSION);
             return 0;
         } else if (!strcmp(arg, "--play"))
             o->mode = SR_MODE_PLAY;

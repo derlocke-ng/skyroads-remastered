@@ -28,6 +28,7 @@ for abi in arm64-v8a x86_64; do
     cp "$obj/libmain.so" "$obj/_deps/sdl3-build/libSDL3.so" "$work/lib/$abi/"
     "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$work/lib/$abi/"*.so
 done
+cp "$root/../LICENSE" "$root/../README.md" "$work/assets/"
 cp "$sdl/LICENSE.txt" "$work/assets/LICENSE-SDL3.txt"
 cp "$obj/LICENSE-miniz.txt" "$obj/LICENSE-Nuked-OPL3.txt" "$work/assets/"
 
@@ -55,6 +56,7 @@ else
     apksigner verify --verbose "$out"
 fi
 zipalign -c -P 16 4 "$out"
+unzip -p "$out" assets/LICENSE | cmp "$root/../LICENSE" -
 aapt2 dump badging "$out" > "$work/package.txt"
 grep -F "versionName='$version'" "$work/package.txt"
 for abi in arm64-v8a x86_64; do

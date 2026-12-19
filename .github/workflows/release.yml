@@ -52,6 +52,20 @@ jobs:
           tools/build-appimage.sh
           cd dist
           sha256sum SkyRoads-x86_64.AppImage SkyRoads-x86_64.AppImage.zsync >> linux.sha256
+      - name: Bundle matching source and linked libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          src="$RUNNER_TEMP/SkyRoads"
+          mkdir -p "$src/deps"
+          git archive HEAD LICENSE README.md VERSION .devcontainer .github/workflows native tools | tar -xf - -C "$src"
+          tar -C out/_deps --exclude=.git -cf - sdl3-src miniz-src nuked_opl3-src | tar -xf - -C "$src/deps"
+          cmp "$src/deps/sdl3-src/LICENSE.txt" package/LICENSE-SDL3.txt
+          cmp "$src/deps/miniz-src/LICENSE" package/LICENSE-miniz.txt
+          cmp "$src/deps/nuked_opl3-src/LICENSE" package/LICENSE-Nuked-OPL3.txt
+          tar -czf dist/SkyRoads-Source.tar.gz -C "$RUNNER_TEMP" SkyRoads
+          cd dist
+          sha256sum SkyRoads-Source.tar.gz >> linux.sha256
       - name: Package and launch the Windows ZIP
         if: runner.os == 'Windows'
         shell: pwsh
@@ -60,10 +74,11 @@ jobs:
           SDL_AUDIO_DRIVER: dummy
         run: |
           New-Item -ItemType Directory -Path dist
-          $files = 'package/skyroads.exe', 'package/README.md', 'package/LICENSE-SDL3.txt', 'package/LICENSE-miniz.txt', 'package/LICENSE-Nuked-OPL3.txt'
+          $files = 'package/skyroads.exe', 'package/README.md', 'package/LICENSE', 'package/LICENSE-SDL3.txt', 'package/LICENSE-miniz.txt', 'package/LICENSE-Nuked-OPL3.txt'
           $zip = 'SkyRoads-Windows-x64.zip'
           Compress-Archive -LiteralPath $files -DestinationPath "dist/$zip"
           Expand-Archive -LiteralPath "dist/$zip" -DestinationPath smoke
+          if ((Get-FileHash smoke/LICENSE).Hash -ne (Get-FileHash LICENSE).Hash) { throw "License mismatch" }
           $version = (Get-Content VERSION -Raw).Trim()
           $hash = (Get-FileHash -Algorithm SHA256 "dist/$zip").Hash.ToLowerInvariant()
           Set-Content -Encoding ascii -Path dist/windows.sha256 -Value "$hash  $zip"
@@ -171,7 +186,11 @@ jobs:
           cat linux.sha256 windows.sha256 | tr -d '\r' > SHA256SUMS.txt
           sha256sum SkyRoads-Android.apk >> SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
+          cmp ../LICENSE LICENSE
+          tar -xOzf SkyRoads-Source.tar.gz SkyRoads/LICENSE | cmp LICENSE -
           cat > notes.md <<'NOTES'
+          **License and source** — The port's original code is licensed under GNU GPL version 3 or later (GPL-3.0-or-later). Download LICENSE for the terms and SkyRoads-Source.tar.gz for this build's source, build scripts and linked library sources. The original DOS game remains the property of its rights holders.
+
           **Windows x64** — Extract SkyRoads-Windows-x64.zip and open skyroads.exe.
 
           **Linux x86-64** — Run `chmod +x SkyRoads-Linux-x86_64` and then `./SkyRoads-Linux-x86_64`. SDL is included. No AppImage runtime or FUSE is needed.
@@ -190,7 +209,8 @@ jobs:
 
           Choose Select Road and press Enter. Use Up to accelerate and Space to jump. Esc pauses, Backspace rewinds, F1 opens settings, F4 changes filters and M mutes.
           NOTES
-          files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip SkyRoads-Android.apk THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
+          files=(SkyRoads-Linux-x86_64 SkyRoads-Windows-x64.zip SkyRoads-Android.apk SkyRoads-Source.tar.gz)
+          files+=(LICENSE THIRD-PARTY-NOTICES.txt SHA256SUMS.txt)
           files+=(SkyRoads-x86_64.AppImage SkyRoads-x86_64.AppImage.zsync)
           flags=(--latest)
           if [[ "$VERSION" == *-* ]]; then flags=(--prerelease); fi

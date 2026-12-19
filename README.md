@@ -2,6 +2,7 @@
 
 [![Build, test and release](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml/badge.svg)](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/derlocke-ng/skyroads-remastered)](https://github.com/derlocke-ng/skyroads-remastered/releases/latest)
+[![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](#license)
 
 Fly all 30 roads of the 1993 DOS game on Linux, Windows and Android.
 The port reads your game files directly. It includes a road selector, three
@@ -156,11 +157,31 @@ See the [development guide](native/README.md) for replay tests, data tools,
 the free camera and build options. The [reverse-engineering notes](native/re/NOTES.md)
 document the original routines.
 
+## License
+
+Copyright © 2026 SkyRoads Remastered contributors.
+
+You may redistribute and modify the project's original code under the
+[GNU General Public License](LICENSE) as published by the Free Software
+Foundation, either version 3 or, at your option, any later version
+(`GPL-3.0-or-later`). The software comes without warranty.
+
+Starting with v0.2.4, each [release](https://github.com/derlocke-ng/skyroads-remastered/releases)
+includes `SkyRoads-Source.tar.gz` with the matching code, build scripts and
+library sources. On desktop, run the executable with `--license` to find
+the release for your version.
+
 ## Credits
 
 SkyRoads is © 1993 BlueMoon Interactive. This is an unofficial preservation
-project. The original game files remain with their owners. The engine license
-is still undecided. The builds include notices for SDL3, miniz and Nuked OPL3.
+project. The code license grants no rights to the original game, its name,
+data, music, sound effects or artwork, including artwork shown in screenshots.
+You need your own DOS game files.
+
+Third-party components retain their own licenses. The builds include notices
+for SDL3 (zlib), miniz (MIT) and Nuked OPL3 (LGPL-2.1-or-later, copyright
+2013–2020 Nuke.YKT). The AppImage also includes its runtime's license.
+The website uses [DM Sans under the SIL Open Font License 1.1](https://github.com/derlocke-ng/skyroads-remastered/blob/main/docs/site/dm-sans-OFL.txt).
 
 > [!NOTE]
 > Made with the help of AI (OpenCode, Anthropic's Claude and OpenAI Codex) and tested before each release.
