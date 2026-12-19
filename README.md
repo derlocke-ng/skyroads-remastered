@@ -1,8 +1,9 @@
 # SkyRoads Remastered
 
 [![Build, test and release](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml/badge.svg)](https://github.com/derlocke-ng/skyroads-remastered/actions/workflows/release.yml)
+[![Code license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/derlocke-ng/skyroads-remastered)](https://github.com/derlocke-ng/skyroads-remastered/releases/latest)
-[![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](#license)
+[![Recompendium](https://recompendium.com/insignias/port/skyroads-remastered.svg)](https://recompendium.com/en/port/skyroads-remastered/)
 
 Fly all 30 roads of the 1993 DOS game on Linux, Windows and Android.
 The port reads your game files directly. It includes a road selector, three
